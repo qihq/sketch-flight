@@ -69,7 +69,8 @@ sketch-flight/
 │  ├─ tests/               pytest 71 用例（API / 边界 B-01~B-16 / 安全 / WS）
 │  └─ scripts/             可复跑自检脚本（数据层 / WS / 安全 / 冒烟）
 ├─ deploy/                 Dockerfile（多阶段）/ Dockerfile.prebuilt（离线）/ compose / smoke.sh
-└─ docs/                   README / 用户手册 / API / 部署 / 真机手测清单 / 测试报告
+├─ docs/                   README / 用户手册 / API / 部署 / 真机手测清单 / 测试报告 / 推送说明
+└─ tools/                  github-tunnel.py（受限网络下的 SOCKS5 over SSH 隧道）
 ```
 
 ### 快速开始
@@ -139,7 +140,7 @@ docker build -f deploy/Dockerfile.prebuilt -t sketch-flight:latest .
 
 [docs/USER-GUIDE.md](docs/USER-GUIDE.md)（家长 + 孩子使用）· [docs/API.md](docs/API.md)（REST + WS + 错误码）·
 [docs/DEPLOY.md](docs/DEPLOY.md)（部署与反代）· [docs/MANUAL-TEST.md](docs/MANUAL-TEST.md)（真机手测清单）·
-[docs/TEST-REPORT.md](docs/TEST-REPORT.md)（测试报告）· [docs/CHANGELOG.md](docs/CHANGELOG.md)
+[docs/TEST-REPORT.md](docs/TEST-REPORT.md)（测试报告）· [docs/CHANGELOG.md](docs/CHANGELOG.md) · [docs/GITHUB-PUSH.md](docs/GITHUB-PUSH.md)（网络受限时的推送方案）
 
 ---
 
