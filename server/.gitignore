@@ -1,0 +1,11 @@
+# 本地开发产物（勿提交）
+.venv/
+__pycache__/
+*.pyc
+.env
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/media/*
+!data/media/.gitkeep
+.smoke-logs/

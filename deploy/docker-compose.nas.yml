@@ -1,0 +1,51 @@
+# 彩绘飞翔 / Sketch Flight —— NAS（群晖 DS918+ / DSM 7.4）部署编排
+#
+# 用法（在 NAS 上，本文件所在目录）：
+#   sudo /usr/local/bin/docker load -i image.tar.gz        # 首次：导入镜像（已 gzip，先解压）
+#   sudo /usr/local/bin/docker compose up -d
+#   curl http://127.0.0.1:8790/api/health
+#
+# 局域网访问：http://<NAS-IP>:8790/        大屏：http://<NAS-IP>:8790/screen
+# 说明：容器内固定监听 8000，宿主映射到 8790（NAS 上 8790 空闲，避开 DSM/其它容器已占端口）。
+services:
+  sketch-flight:
+    image: sketch-flight:final
+    container_name: sketch-flight
+    restart: unless-stopped
+    ports:
+      # 局域网直连。若要收敛为「仅反代可达」，改成 "127.0.0.1:8790:8000"
+      - "8790:8000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      TZ: Asia/Shanghai
+      SKETCH_ENV: production
+      SKETCH_DATA_DIR: /app/data
+      SKETCH_MEDIA_DIR: /app/data/media
+    # 非 root 运行：镜像内已创建 uid/gid 10001；data 目录需同属主（部署脚本已 chown）
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 200
+    mem_limit: 256m
+    memswap_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

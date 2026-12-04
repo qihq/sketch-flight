@@ -1,0 +1,16 @@
+# 彩绘飞翔 / Sketch Flight 后端依赖（Python 3.12）
+# 版本取自本机 Python 3.12.10 / Windows 实际解析安装结果（pip freeze 见 .smoke-logs/pip-freeze.log）。
+# 生产镜像（Linux/DS918+）请保持完全一致的 pin，避免容器重建时漂移。
+
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.3
+python-multipart==0.0.34
+aiofiles==25.1.0
+
+# scripts/ws_smoke.py 直接 import，故显式 pin（否则只作为 uvicorn[standard] 的传递依赖漂移）。
+websockets==17.4
+
+# pillow：骨架阶段不做图片校验/缩略图，按要求先不安装；等媒体契约确认后再加 pin。
+# 另：fastapi 0.165.0 依赖 opentelemetry-api==1.45.3（传递依赖，未单独 pin）。

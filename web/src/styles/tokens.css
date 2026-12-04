@@ -1,0 +1,197 @@
+/* ==========================================================================
+   彩绘飞翔 · 设计 token（T06）
+   来源：UI.md §1.3（数值逐字，禁止调色 / 禁止改比例）。
+   结构：`:root` = 安全区 + day 主题 + 中性/玻璃/品牌/圆角/阴影/间距/字号/触控/动效；
+         四套主题用 `[data-theme='day|sunset|aurora|night']` 只覆盖「天空主题组」9 个变量。
+   追加别名（任务书要求命名）：`--radius-*`、`--spring`、`--success`、`--danger`、`--amber`，
+   全部指向既有 token，不新增取值。
+   ========================================================================== */
+
+:root {
+  /* ===== 安全区（兜底 0px；iPad 横屏 / iPhone 刘海均可用） ===== */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  /* ===== 天空主题：day（默认）。其余主题见下方 [data-theme] 块 ===== */
+  --sky-top: #0284c7;
+  --sky-mid: #38bdf8;
+  --sky-bot: #bae6fd;
+  --hill-back: #7dd3fc;
+  --hill-front: #34d399;
+  --cloud-color: #ffffff;
+  --cloud-alpha: 0.92;
+  --star-alpha: 0; /* stars=false */
+  --aurora-alpha: 0; /* aurora=false */
+
+  /* ===== 中性 ===== */
+  --ink: #0f172a;
+  --ink-soft: #475569;
+  --ink-faint: #64748b;
+  --paper: #fffdf9;
+  --paper-dot: #cbd5e1;
+  --paper-dot-gap: 22px;
+  --checker-bg: #f8fafc;
+  --checker-fg: #e2e8f0;
+  --checker-size: 16px;
+
+  /* ===== 玻璃 ===== */
+  --glass-bg: rgba(255, 255, 255, 0.88);
+  --glass-bg-strong: rgba(255, 255, 255, 0.96);
+  --glass-border: rgba(255, 255, 255, 0.6);
+  --glass-tint: rgba(255, 255, 255, 0.2);
+  --glass-blur: 12px;
+  --glass-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  --scrim: rgba(15, 23, 42, 0.6);
+
+  /* ===== 品牌与语义 ===== */
+  --brand-from: #c2410c;
+  --brand-via: #be123c;
+  --brand-to: #be185d;
+  --brand-soft-from: #fb923c;
+  --brand-soft-via: #f43f5e;
+  --brand-soft-to: #ec4899;
+  --success-from: #047857;
+  --success-to: #0f766e;
+  --warn-fg: #be123c;
+  --warn-bg: #fff1f2;
+  --warn-line: #fecdd3;
+  --amber-fg: #92400e;
+  --amber-bg: #fef3c7;
+  --amber-line: #f59e0b;
+  --danger-fg: #b91c1c;
+  --danger-bg: #fef2f2;
+  --danger-line: #fecaca;
+  --accent: #0369a1;
+  --accent-bg: #e0f2fe;
+  --focus-ring: #0369a1;
+  --ok: #059669;
+  --off: #dc2626;
+  --hint-bg: rgba(15, 23, 42, 0.55);
+
+  /* ===== 圆角刻度 ===== */
+  --r-pill: 9999px;
+  --r-card: 24px;
+  --r-panel: 28px;
+  --r-btn: 20px;
+  --r-chip: 14px;
+
+  /* ===== 阴影刻度（3 档） ===== */
+  --shadow-soft: 0 4px 12px rgba(15, 23, 42, 0.06);
+  --shadow-card: 0 10px 30px rgba(15, 23, 42, 0.1);
+  --shadow-glass: 0 8px 24px rgba(15, 23, 42, 0.14);
+
+  /* ===== 间距（4px 基准） ===== */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
+
+  /* ===== 字号 / 行高 ===== */
+  --fs-display: 34px;
+  --lh-display: 40px;
+  --fs-title: 28px;
+  --lh-title: 36px;
+  --fs-heading: 22px;
+  --lh-heading: 30px;
+  --fs-brand: 20px;
+  --lh-brand: 24px;
+  --fs-btn: 18px;
+  --lh-btn: 24px;
+  --fs-btn-lg: 20px;
+  --lh-btn-lg: 26px;
+  --fs-body: 16px;
+  --lh-body: 24px;
+  --fs-meta: 14px;
+  --lh-meta: 20px;
+
+  /* ===== 触控 ===== */
+  --hit-min: 44px; /* 硬门槛：所有可点元素命中区 ≥44×44 */
+  --hit-comfort: 48px; /* 高频/低龄操作 */
+  --hit-primary: 56px; /* 主行动按钮（画一架新飞机 / 发射起飞） */
+
+  /* ===== 动效 ===== */
+  --dur-fast: 140ms;
+  --dur-mid: 240ms;
+  --dur-slow: 420ms;
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --press-scale: 0.95;
+
+  /* ===== 别名（任务书命名；全部指向上面的既有 token，不新增取值） ===== */
+  --radius-pill: var(--r-pill);
+  --radius-card: var(--r-card);
+  --radius-panel: var(--r-panel);
+  --radius-btn: var(--r-btn);
+  --radius-chip: var(--r-chip);
+  --spring: var(--ease-spring);
+  --ease: var(--ease-out);
+  --success: var(--success-from);
+  --danger: var(--danger-fg);
+  --amber: var(--amber-line);
+  --shadow-sm: var(--shadow-soft);
+  --shadow-md: var(--shadow-card);
+  --shadow-lg: var(--shadow-glass);
+  --font-sans: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Inter',
+    system-ui, -apple-system, sans-serif;
+}
+
+/* ==========================================================================
+   天空主题切换：只覆盖「天空主题组」9 个变量，其余 token 保持不变
+   ========================================================================== */
+
+/* day = :root 默认值；显式声明便于 data-theme 回切时语义清晰 */
+[data-theme='day'] {
+  --sky-top: #0284c7;
+  --sky-mid: #38bdf8;
+  --sky-bot: #bae6fd;
+  --hill-back: #7dd3fc;
+  --hill-front: #34d399;
+  --cloud-color: #ffffff;
+  --cloud-alpha: 0.92;
+  --star-alpha: 0;
+  --aurora-alpha: 0;
+}
+
+[data-theme='sunset'] {
+  --sky-top: #4c1d95;
+  --sky-mid: #f43f5e;
+  --sky-bot: #fde047;
+  --hill-back: #9d174d;
+  --hill-front: #581c87;
+  --cloud-color: #ffedd5;
+  --cloud-alpha: 0.85;
+  --star-alpha: 0.35;
+  --aurora-alpha: 0;
+}
+
+[data-theme='aurora'] {
+  --sky-top: #020617;
+  --sky-mid: #0f172a;
+  --sky-bot: #134e4a;
+  --hill-back: #1e293b;
+  --hill-front: #0f172a;
+  --cloud-color: #94a3b8;
+  --cloud-alpha: 0.28;
+  --star-alpha: 0.9;
+  --aurora-alpha: 1;
+}
+
+[data-theme='night'] {
+  --sky-top: #0f172a;
+  --sky-mid: #1e1b4b;
+  --sky-bot: #312e81;
+  --hill-back: #1e1b4b;
+  --hill-front: #0f172a;
+  --cloud-color: #c7d2fe;
+  --cloud-alpha: 0.25;
+  --star-alpha: 0.85;
+  --aurora-alpha: 0;
+}

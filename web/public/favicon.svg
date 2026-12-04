@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="彩绘飞翔">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0284c7" />
+      <stop offset="1" stop-color="#7dd3fc" />
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="14" ry="14" fill="url(#sky)" />
+  <path d="M8.96 28.16 L56.32 12.8 L29.44 35.84 Z" fill="#ffffff" />
+  <path d="M29.44 35.84 L56.32 12.8 L35.84 53.76 Z" fill="#ffffff" fill-opacity="0.8" />
+  <path d="M56.32 12.8 L29.44 35.84" stroke="#ffffff" stroke-opacity="0.92" stroke-width="1.6" stroke-linecap="round" />
+</svg>

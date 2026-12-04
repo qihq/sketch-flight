@@ -1,0 +1,165 @@
+/* ==========================================================================
+   彩绘飞翔 · 全局样式入口（T06）
+   顺序：tokens.css → Tailwind 三段式 → 基础层（防误触/全屏/安全区）→ 组件层
+   ========================================================================== */
+
+@import './styles/tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------- 基础层：全屏 App、防误触、防双击缩放、安全区 ---------- */
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  html {
+    /* 禁止橡皮筋回弹 + 禁止双击缩放（Canvas 另用 touch-action:none） */
+    overscroll-behavior: none;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    touch-action: manipulation;
+  }
+
+  body {
+    margin: 0;
+    /* 全屏应用：不出现任何滚动条（含横向），FR-07 无横向滚动 */
+    overflow: hidden;
+    overscroll-behavior: none;
+    /* 儿童端：禁止文本选中 / 长按菜单 / 点击高亮 */
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    font-family: var(--font-sans);
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
+    color: var(--ink);
+    background-color: var(--sky-top);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    /* 分数 / 倒计时 / 待同步计数不跳动 */
+    font-variant-numeric: tabular-nums;
+  }
+
+  #root {
+    isolation: isolate;
+  }
+
+  /* 可点元素：去掉默认高亮，保留 :active 缩放（UI.md M-01 / FR-06） */
+  button,
+  a,
+  [role='button'],
+  [role='switch'] {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  button:active,
+  [role='button']:active {
+    transform: scale(var(--press-scale));
+    transition-duration: var(--dur-fast);
+  }
+
+  /* 输入类允许选中与系统键盘 */
+  input,
+  textarea,
+  select,
+  [contenteditable='true'] {
+    -webkit-user-select: text;
+    user-select: text;
+    font: inherit;
+  }
+
+  /* 画布不允许任何默认手势（滚动/缩放/选择） */
+  canvas {
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    display: block;
+  }
+
+  img {
+    -webkit-user-drag: none;
+    user-select: none;
+  }
+
+  /* 键盘 / 辅助技术焦点环（UI.md §4.6） */
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--accent-bg);
+    color: var(--ink);
+  }
+}
+
+/* ---------- 组件层：跨页面复用的最小样式（视觉组件在 ui/*，T15） ---------- */
+@layer components {
+  /* 毛玻璃胶囊 / 面板 */
+  .glass-pill {
+    border: 1px solid var(--glass-border);
+    background: var(--glass-tint);
+    box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--glass-blur));
+    border-radius: var(--r-pill);
+  }
+
+  .glass-panel {
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg);
+    box-shadow: var(--shadow-glass);
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--glass-blur));
+    border-radius: var(--r-panel);
+  }
+
+  /* 热区硬门槛（FR-06：所有可点元素 ≥44×44 CSS px） */
+  .tap-target {
+    min-width: var(--hit-min);
+    min-height: var(--hit-min);
+  }
+
+  /* 天空渐变背景（当前主题 token 驱动） */
+  .sky-gradient {
+    background-image: linear-gradient(
+      to bottom,
+      var(--sky-top) 0%,
+      var(--sky-mid) 58%,
+      var(--sky-bot) 100%
+    );
+  }
+}
+
+/* ---------- 动效降级（UI.md M-04）：尊重系统「减少动态效果」 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 140ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .animate-float,
+  .animate-pulse-soft,
+  .animate-score-pop,
+  .animate-bounce-in {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,42 @@
+# ---- 依赖与构建产物 ----
+node_modules/
+dist/
+.pytest_cache/
+__pycache__/
+*.pyc
+.venv/
+.venv-verify/
+
+# ---- 运行时数据（NAS 持久化卷，不入库）----
+data/
+server/data/
+.smoke/
+.runtime/
+
+# ---- 本地部署产物（镜像 tar / 传输暂存 / 离线 wheels）----
+.deploy-nas/
+deploy/wheels/
+*.tar
+*.tar.gz
+
+# ---- 内部团队工件（规格/契约/复盘/部署记录，仅保留本地）----
+team/
+
+# ---- 本地验收截图与结果 ----
+**/e2e-final/
+**/pwa-e2e/
+**/nas-e2e/
+smoke-*.png
+polish-*.png
+*.e2e-result.json
+
+# ---- 环境与日志 ----
+*.log
+.env
+.env.local
+.DS_Store
+Thumbs.db
+
+# ---- 编辑器 ----
+.vscode/
+.idea/

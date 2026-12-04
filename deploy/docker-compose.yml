@@ -1,0 +1,81 @@
+# 彩绘飞翔 / Sketch Flight —— docker-compose 单容器编排（SPEC FR-67 / AC-28 / SEC R-01）
+#
+# 用法（在本目录执行）：
+#   docker compose -f deploy/docker-compose.yml up -d
+#   curl -fsS http://127.0.0.1:8000/api/health
+#   docker compose -f deploy/docker-compose.yml down
+#
+# 安全要点（IMPL-ADDENDUM A7-R-01）：
+#   * 端口只绑 127.0.0.1，**不暴露 0.0.0.0**；外网访问必须经群晖反向代理/访问码，
+#     在启用反代认证前**禁止**把 8000 端口转发到公网。
+#   * 非 root（uid/gid 10001）+ 只读根文件系统 + 丢弃全部 capability + no-new-privileges。
+#
+# 数据卷：
+#   * 宿主机目录默认 ../data（= 仓库根 data/，见仓库 .gitignore），可用
+#     SKETCH_DATA_HOST=/volume1/docker/sketchflight/data 覆盖（群晖推荐）。
+#   * 备份 = 复制该目录（含 media/）；升级/回滚见 deploy/synology-reverse-proxy.md。
+#
+# 镜像：
+#   * 默认 image: sketch-flight:local（本机 `docker build -f deploy/Dockerfile.prebuilt -t sketch-flight:local .` 产出）。
+#   * build 段指向 prebuilt 变体，便于 `docker compose up -d --build` 在离线环境重建；
+#     有网络的环境把 dockerfile 改成 deploy/Dockerfile 即为 canonical 多阶段构建。
+name: sketch-flight
+
+services:
+  sketch-flight:
+    image: "sketch-flight:${SKETCH_TAG:-local}"
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.prebuilt
+    container_name: sketch-flight
+
+    # ---- 资源硬限制（SPEC FR-67 / RESEARCH §8.5：256MB 下必须 workers=1）----
+    mem_limit: 256m
+    memswap_limit: 256m      # 禁止 swap 兜底，OOM 早失败
+    pids_limit: 200          # fork 炸弹面（R-25 验收：docker inspect PidsLimit=200）
+    cpus: 2.0
+
+    # ---- 网络：只绑回环，交给 DSM 反向代理 ----
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    # ---- 持久化数据（SQLite + media）----
+    volumes:
+      - "${SKETCH_DATA_HOST:-../data}:/app/data"
+
+    # ---- 运行环境 ----
+    environment:
+      SKETCH_ENV: production                 # /docs 关闭、错误不回显
+      SKETCH_DATA_DIR: /app/data
+      SKETCH_MEDIA_DIR: /app/data/media
+      SKETCH_VERSION: "1.0.0"
+      TZ: Asia/Shanghai                      # 仅日志时区；存储永远 UTC
+      MALLOC_ARENA_MAX: "2"                  # glibc arena 上限，压 RSS
+      PYTHONUNBUFFERED: "1"
+
+    # ---- 安全加固（镜像内已是 USER 10001，这里再显式声明）----
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777              # 上传临时文件 / Python 临时目录（read_only 下唯一可写区）
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+    # ---- 健康检查（不用 curl：slim 镜像没有 curl）----
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+    restart: unless-stopped
+
+    # ---- 日志轮转（SPEC FR-67）----
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

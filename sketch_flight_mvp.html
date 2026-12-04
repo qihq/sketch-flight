@@ -1,0 +1,2001 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>彩绘飞翔 · Sketch Flight MVP</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: #38bdf8;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .draw-canvas-area {
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+      background-image:
+        radial-gradient(#cbd5e1 1.25px, transparent 1.25px);
+      background-size: 22px 22px;
+      background-color: #fffdf9;
+    }
+
+    .glass-pill {
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+    }
+
+    .btn-bouncy {
+      transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.14s ease, background-color 0.15s ease;
+    }
+    .btn-bouncy:active {
+      transform: scale(0.93);
+    }
+
+    .color-swatch {
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .color-swatch.active {
+      transform: scale(1.18);
+      box-shadow: 0 0 0 3px #ffffff, 0 0 0 6px #0f172a;
+    }
+
+    .checkerboard {
+      background-color: #f8fafc;
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+    }
+
+    /* Hide scrollbar cleanly for toolbars */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden text-slate-800">
+
+  <!-- ==================== 1. SKY VIEW (2D PARALLAX WORLD) ==================== -->
+  <div id="view-sky" class="relative w-full h-full">
+    <canvas id="sky-canvas" class="block w-full h-full touch-none cursor-pointer"></canvas>
+
+    <!-- Top Floating HUD -->
+    <div class="pointer-events-none fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2">
+      <!-- Brand + Active Count -->
+      <div class="pointer-events-auto glass-pill rounded-full px-3.5 py-2 flex items-center gap-2.5 border border-white/60">
+        <div class="w-8 h-8 rounded-full bg-gradient-to-br from-sky-400 to-indigo-500 flex items-center justify-center text-white shadow-sm">
+          <i data-lucide="plane" class="w-4 h-4"></i>
+        </div>
+        <div class="leading-tight">
+          <div class="font-extrabold text-sm text-slate-800 tracking-tight">彩绘飞翔</div>
+          <div id="sky-status-text" class="text-[11px] font-medium text-slate-500">天空中有 3 架飞机</div>
+        </div>
+      </div>
+
+      <!-- Mode Switcher (Cruise vs Pilot) + Pilot Score -->
+      <div class="pointer-events-auto glass-pill rounded-full p-1 flex items-center gap-1 border border-white/60">
+        <button id="btn-mode-cruise" class="btn-bouncy px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold flex items-center gap-1.5 bg-sky-500 text-white shadow-sm">
+          <i data-lucide="wind" class="w-4 h-4"></i>
+          <span>巡航</span>
+        </button>
+        <button id="btn-mode-pilot" class="btn-bouncy px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold flex items-center gap-1.5 text-slate-600 hover:bg-slate-100">
+          <i data-lucide="gamepad-2" class="w-4 h-4"></i>
+          <span>驾驶</span>
+        </button>
+        <div id="pilot-score-badge" class="hidden items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-700 text-xs font-extrabold ml-1">
+          <span>★</span>
+          <span id="pilot-score-val">0</span>
+        </div>
+      </div>
+
+      <!-- Weather + Sound Controls -->
+      <div class="pointer-events-auto glass-pill rounded-full p-1 flex items-center gap-1 border border-white/60">
+        <button id="btn-theme-cycle" class="btn-bouncy px-2.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1 text-slate-700 hover:bg-slate-100" title="切换天空天气">
+          <span id="theme-icon">☀️</span>
+          <span id="theme-label" class="hidden sm:inline">晴空</span>
+        </button>
+        <button id="btn-sound-toggle" class="btn-bouncy w-8 h-8 rounded-full flex items-center justify-center text-slate-700 hover:bg-slate-100" title="音效开关">
+          <i id="icon-sound-on" data-lucide="volume-2" class="w-4 h-4"></i>
+          <i id="icon-sound-off" data-lucide="volume-x" class="w-4 h-4 hidden text-rose-500"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Contextual Hint Banner -->
+    <div id="sky-hint-pill" class="pointer-events-none fixed top-16 sm:top-20 left-1/2 -translate-x-1/2 z-10 px-4 py-1.5 rounded-full bg-slate-900/55 text-white text-xs sm:text-sm font-medium backdrop-blur-md transition-opacity duration-300">
+      点一下天上的飞机，看它翻筋斗、喷彩烟！
+    </div>
+
+    <!-- Bottom Action Dock -->
+    <div class="pointer-events-none fixed bottom-5 left-0 right-0 z-20 flex justify-center px-4">
+      <div class="pointer-events-auto glass-pill rounded-full p-2 flex items-center gap-2 sm:gap-3 border border-white/70">
+        <button id="btn-open-draw" class="btn-bouncy px-5 sm:px-7 py-3 rounded-full bg-gradient-to-r from-orange-400 via-rose-500 to-pink-500 text-white font-extrabold text-sm sm:text-base shadow-lg shadow-rose-500/30 flex items-center gap-2">
+          <i data-lucide="paintbrush" class="w-5 h-5"></i>
+          <span>画一架新飞机</span>
+        </button>
+        <button id="btn-open-hangar" class="btn-bouncy px-4 sm:px-5 py-3 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm sm:text-base flex items-center gap-2">
+          <i data-lucide="warehouse" class="w-5 h-5 text-indigo-500"></i>
+          <span>机库</span>
+          <span id="hangar-count-badge" class="px-2 py-0.5 rounded-full bg-indigo-500 text-white text-xs font-extrabold">3</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 2. DRAWING STUDIO VIEW ==================== -->
+  <div id="view-draw" class="hidden fixed inset-0 z-30 flex flex-col bg-slate-100">
+    <!-- Top Bar -->
+    <header class="shrink-0 bg-white/95 backdrop-blur border-b border-slate-200 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 shadow-sm">
+      <button id="btn-draw-back" class="btn-bouncy px-3.5 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm flex items-center gap-1.5">
+        <i data-lucide="arrow-left" class="w-4 h-4"></i>
+        <span>返回蓝天</span>
+      </button>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
+        <button id="btn-toggle-guide" class="btn-bouncy px-3 py-1.5 rounded-full text-xs font-bold border border-sky-200 bg-sky-50 text-sky-700 flex items-center gap-1 shrink-0" title="显示/隐藏飞机参考虚线">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+          <span>临摹线</span>
+        </button>
+        <button id="btn-toggle-pen-only" class="btn-bouncy px-3 py-1.5 rounded-full text-xs font-bold border border-slate-200 bg-white text-slate-600 flex items-center gap-1 shrink-0" title="开启后仅响应 Apple Pencil，防止手掌误触">
+          <i data-lucide="pen-tool" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">仅笔防误触</span>
+          <span class="sm:hidden">仅笔</span>
+        </button>
+        <label class="btn-bouncy cursor-pointer px-3 py-1.5 rounded-full text-xs font-bold border border-violet-200 bg-violet-50 text-violet-700 flex items-center gap-1 shrink-0" title="导入白纸手绘照片并自动去底">
+          <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+          <span>拍照去白底</span>
+          <input id="input-photo-import" type="file" accept="image/*" class="hidden" />
+        </label>
+      </div>
+
+      <button id="btn-draw-launch" class="btn-bouncy px-4 sm:px-6 py-2 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-extrabold text-xs sm:text-sm shadow-md shadow-emerald-500/25 flex items-center gap-1.5 shrink-0">
+        <i data-lucide="rocket" class="w-4 h-4"></i>
+        <span>准备起飞</span>
+      </button>
+    </header>
+
+    <!-- Main Canvas Area -->
+    <main class="relative flex-1 p-2 sm:p-4 flex items-center justify-center overflow-hidden">
+      <div id="draw-stage" class="relative w-full h-full max-w-4xl rounded-3xl overflow-hidden shadow-xl border-4 border-white draw-canvas-area">
+        <!-- Optional Light Plane Guide SVG -->
+        <svg id="draw-guide-svg" viewBox="0 0 800 500" class="pointer-events-none absolute inset-0 w-full h-full opacity-25 transition-opacity duration-200" preserveAspectRatio="xMidYMid meet">
+          <g fill="none" stroke="#0284c7" stroke-width="5" stroke-dasharray="12 10" stroke-linecap="round" stroke-linejoin="round">
+            <!-- Friendly cartoon plane outline facing right -->
+            <path d="M 170 265 C 210 215, 420 190, 565 215 C 635 228, 670 250, 665 268 C 660 288, 600 305, 520 305 L 220 295 C 180 294, 155 282, 170 265 Z" />
+            <!-- Top wing -->
+            <path d="M 355 212 L 420 118 C 430 105, 455 112, 462 128 L 478 205" />
+            <!-- Bottom wing -->
+            <path d="M 350 298 L 410 392 C 420 405, 445 398, 452 382 L 465 302" />
+            <!-- Tail fin -->
+            <path d="M 195 245 L 145 162 C 138 150, 160 142, 175 152 L 250 222" />
+            <!-- Cockpit window -->
+            <path d="M 520 220 C 565 222, 595 235, 602 252 L 515 252 Z" />
+            <!-- Direction hint -->
+            <path d="M 688 260 L 735 260 M 720 245 L 735 260 L 720 275" stroke-dasharray="none" stroke="#f97316" stroke-width="4" />
+          </g>
+        </svg>
+
+        <!-- Actual Drawing Canvas -->
+        <canvas id="draw-canvas" class="relative z-10 block w-full h-full cursor-crosshair"></canvas>
+
+        <!-- Photo Cutout Threshold Helper Bar (appears only after importing a photo) -->
+        <div id="photo-cutout-bar" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-20 glass-pill rounded-2xl px-4 py-2.5 flex flex-wrap items-center gap-3 border border-violet-200 max-w-[92%]">
+          <span class="text-xs font-bold text-violet-700">白纸去底强度</span>
+          <input id="slider-cutout-threshold" type="range" min="15" max="95" value="42" class="w-28 sm:w-36 accent-violet-600" />
+          <span id="cutout-threshold-val" class="text-xs font-mono font-bold text-slate-600 w-7">42</span>
+          <button id="btn-cutout-done" class="btn-bouncy px-3 py-1 rounded-full bg-violet-600 text-white text-xs font-bold">完成去底</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Kid-Friendly Tool Dock -->
+    <footer class="shrink-0 bg-white border-t border-slate-200 px-3 sm:px-5 py-3 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]">
+      <div class="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3">
+        <!-- Color Palette -->
+        <div id="color-palette" class="flex items-center gap-2 sm:gap-2.5 overflow-x-auto no-scrollbar py-1 px-1"></div>
+
+        <!-- Brush Sizes & Tools -->
+        <div class="flex items-center gap-1.5 sm:gap-2 ml-auto">
+          <div class="flex items-center bg-slate-100 rounded-full p-1 gap-1">
+            <button data-size="7" class="btn-size btn-bouncy w-8 h-8 rounded-full flex items-center justify-center hover:bg-white" title="细笔">
+              <span class="w-2 h-2 rounded-full bg-slate-700"></span>
+            </button>
+            <button data-size="14" class="btn-size btn-bouncy w-8 h-8 rounded-full flex items-center justify-center bg-white shadow-sm ring-2 ring-sky-400" title="中笔">
+              <span class="w-3.5 h-3.5 rounded-full bg-slate-700"></span>
+            </button>
+            <button data-size="26" class="btn-size btn-bouncy w-8 h-8 rounded-full flex items-center justify-center hover:bg-white" title="粗笔">
+              <span class="w-5 h-5 rounded-full bg-slate-700"></span>
+            </button>
+          </div>
+
+          <button id="btn-tool-eraser" class="btn-bouncy px-3 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1" title="橡皮擦">
+            <i data-lucide="eraser" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">橡皮</span>
+          </button>
+
+          <button id="btn-draw-undo" class="btn-bouncy w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center" title="撤销一步">
+            <i data-lucide="undo-2" class="w-4 h-4"></i>
+          </button>
+
+          <button id="btn-draw-clear" class="btn-bouncy w-9 h-9 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center" title="清空画布">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ==================== 3. NOSE CALIBRATION & LAUNCH MODAL ==================== -->
+  <div id="modal-calibrate" class="hidden fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden border border-slate-100">
+      <div class="px-5 py-4 bg-gradient-to-r from-sky-500 to-indigo-500 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="compass" class="w-5 h-5"></i>
+          <h2 class="font-extrabold text-base">起飞前校准机头</h2>
+        </div>
+        <button id="btn-cal-close" class="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <p class="text-xs text-slate-500 text-center">转动方向或水平翻转，让红色箭头指向<strong>机头前进方向</strong>（默认向右飞）</p>
+
+        <!-- Preview Box with Nose Direction Overlay -->
+        <div class="relative mx-auto w-56 h-56 rounded-2xl checkerboard border-2 border-slate-200 flex items-center justify-center overflow-hidden">
+          <canvas id="calibrate-preview-canvas" width="224" height="224" class="w-full h-full"></canvas>
+          <!-- Fixed Forward Flight Arrow -->
+          <div class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5 bg-rose-500 text-white text-[11px] font-extrabold px-2 py-1 rounded-full shadow">
+            <span>机头</span>
+            <span>→</span>
+          </div>
+        </div>
+
+        <!-- Orientation Controls -->
+        <div class="flex items-center justify-center gap-2">
+          <button id="btn-cal-rot-left" class="btn-bouncy px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1">
+            <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+            <span>左转 45°</span>
+          </button>
+          <button id="btn-cal-flip" class="btn-bouncy px-3.5 py-2 rounded-xl bg-sky-100 hover:bg-sky-200 text-sky-700 text-xs font-bold flex items-center gap-1">
+            <i data-lucide="flip-horizontal-2" class="w-4 h-4"></i>
+            <span>水平翻转</span>
+          </button>
+          <button id="btn-cal-rot-right" class="btn-bouncy px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1">
+            <i data-lucide="rotate-cw" class="w-4 h-4"></i>
+            <span>右转 45°</span>
+          </button>
+        </div>
+
+        <!-- Plane Name + Engine Sound -->
+        <div class="grid grid-cols-1 gap-3 pt-1">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">给飞机起个名字</label>
+            <input id="input-plane-name" type="text" maxlength="16" placeholder="例如：彩虹闪电号" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1.5">选择引擎音效</label>
+            <div class="grid grid-cols-3 gap-2">
+              <button data-sound="jet" class="btn-sound-choice btn-bouncy py-2 rounded-xl border-2 border-sky-500 bg-sky-50 text-sky-700 text-xs font-bold">🚀 喷气呼啸</button>
+              <button data-sound="prop" class="btn-sound-choice btn-bouncy py-2 rounded-xl border-2 border-slate-200 bg-white text-slate-600 text-xs font-bold">✈️ 螺旋桨</button>
+              <button data-sound="magic" class="btn-sound-choice btn-bouncy py-2 rounded-xl border-2 border-slate-200 bg-white text-slate-600 text-xs font-bold">✨ 魔法星尘</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Launch Button -->
+        <button id="btn-confirm-launch" class="btn-bouncy w-full py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 via-rose-500 to-pink-500 text-white font-extrabold text-base shadow-lg shadow-rose-500/30 flex items-center justify-center gap-2">
+          <i data-lucide="send" class="w-5 h-5"></i>
+          <span>发射起飞！</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 4. HANGAR MODAL (DIGITAL ARCHIVE) ==================== -->
+  <div id="modal-hangar" class="hidden fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center">
+            <i data-lucide="warehouse" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h2 class="font-extrabold text-base text-slate-800">数字机库</h2>
+            <p class="text-xs text-slate-500">本地浏览器存档 · 正式版将自动同步至 NAS</p>
+          </div>
+        </div>
+        <button id="btn-hangar-close" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div id="hangar-grid" class="p-4 sm:p-5 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="pointer-events-none fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-900/85 text-white text-xs sm:text-sm font-bold shadow-lg opacity-0 transition-opacity duration-200"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ============================================================
+      // 1. CONSTANTS & STATE
+      // ============================================================
+      const STORAGE_KEY = 'sketch_flight_mvp_hangar_v1';
+      const PALETTE_COLORS = [
+        '#ef4444', // Red
+        '#f97316', // Orange
+        '#facc15', // Yellow
+        '#22c55e', // Green
+        '#0ea5e9', // Sky Blue
+        '#6366f1', // Indigo
+        '#a855f7', // Purple
+        '#ec4899', // Pink
+        '#854d0e', // Brown
+        '#1e293b'  // Charcoal
+      ];
+
+      const SKY_THEMES = [
+        {
+          id: 'day',
+          name: '晴空',
+          icon: '☀️',
+          skyTop: '#0284c7',
+          skyMid: '#38bdf8',
+          skyBot: '#bae6fd',
+          hillBack: '#7dd3fc',
+          hillFront: '#34d399',
+          cloudColor: 'rgba(255,255,255,0.92)',
+          stars: false,
+          aurora: false,
+          celestial: 'sun'
+        },
+        {
+          id: 'sunset',
+          name: '晚霞',
+          icon: '🌅',
+          skyTop: '#4c1d95',
+          skyMid: '#f43f5e',
+          skyBot: '#fde047',
+          hillBack: '#9d174d',
+          hillFront: '#581c87',
+          cloudColor: 'rgba(255,237,213,0.85)',
+          stars: true,
+          aurora: false,
+          celestial: 'sunset'
+        },
+        {
+          id: 'aurora',
+          name: '极光',
+          icon: '🌌',
+          skyTop: '#020617',
+          skyMid: '#0f172a',
+          skyBot: '#134e4a',
+          hillBack: '#1e293b',
+          hillFront: '#0f172a',
+          cloudColor: 'rgba(148,163,184,0.28)',
+          stars: true,
+          aurora: true,
+          celestial: 'moon'
+        },
+        {
+          id: 'night',
+          name: '星空',
+          icon: '🌙',
+          skyTop: '#0f172a',
+          skyMid: '#1e1b4b',
+          skyBot: '#312e81',
+          hillBack: '#1e1b4b',
+          hillFront: '#0f172a',
+          cloudColor: 'rgba(199,210,254,0.25)',
+          stars: true,
+          aurora: false,
+          celestial: 'moon'
+        }
+      ];
+
+      const CUTE_NAMES = [
+        '彩虹闪电号', '棉花糖号', '蓝天小勇士', '星星号', '火箭涂鸦号',
+        '小鲸鱼飞艇', '阳光号', '云朵冲浪手', '极光号', '泡泡机'
+      ];
+
+      const state = {
+        mode: 'cruise', // 'cruise' | 'pilot'
+        themeIdx: 0,
+        soundEnabled: true,
+        hangar: [], // { id, name, dataUrl, soundType, active, createdAt, trailColor }
+        planes: [], // runtime flying entities
+        clouds: [],
+        stars: [],
+        collectibles: [],
+        particles: [],
+        pilotScore: 0,
+        pilotPlaneId: null,
+        pilotTarget: { x: 0, y: 0, active: false },
+        keysPressed: {},
+        // Drawing state
+        drawColor: PALETTE_COLORS[0],
+        drawSize: 14,
+        isEraser: false,
+        penOnly: false,
+        showGuide: true,
+        isDrawing: false,
+        activePointerId: null,
+        lastPt: null,
+        midPt: null,
+        undoStack: [],
+        importedPhotoImg: null,
+        // Calibration state
+        calRawCanvas: null,
+        calRotation: 0,
+        calFlipX: false,
+        calSound: 'jet'
+      };
+
+      // ============================================================
+      // 2. WEB AUDIO SYNTHESIZER (NO EXTERNAL AUDIO FILES)
+      // ============================================================
+      let audioCtx = null;
+
+      function ensureAudio() {
+        if (!state.soundEnabled) return null;
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function playEngineSound(type = 'jet') {
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+
+        if (type === 'magic') {
+          const notes = [523.25, 659.25, 783.99, 1046.5];
+          notes.forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + i * 0.06);
+            gain.gain.setValueAtTime(0.001, now + i * 0.06);
+            gain.gain.linearRampToValueAtTime(0.14, now + i * 0.06 + 0.03);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.35);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + i * 0.06);
+            osc.stop(now + i * 0.06 + 0.38);
+          });
+          return;
+        }
+
+        if (type === 'prop') {
+          const osc = ctx.createOscillator();
+          const lfo = ctx.createOscillator();
+          const lfoGain = ctx.createGain();
+          const gain = ctx.createGain();
+
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(110, now);
+          osc.frequency.exponentialRampToValueAtTime(195, now + 0.45);
+
+          lfo.frequency.setValueAtTime(22, now);
+          lfoGain.gain.setValueAtTime(28, now);
+          lfo.connect(lfoGain);
+          lfoGain.connect(osc.frequency);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.12, now + 0.06);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          lfo.start(now);
+          osc.stop(now + 0.58);
+          lfo.stop(now + 0.58);
+          return;
+        }
+
+        // Default 'jet' whoosh
+        const bufferSize = ctx.sampleRate * 0.65;
+        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        const noise = ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(280, now);
+        filter.frequency.exponentialRampToValueAtTime(1500, now + 0.28);
+        filter.frequency.exponentialRampToValueAtTime(420, now + 0.65);
+        filter.Q.value = 2.2;
+
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.22, now + 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        noise.start(now);
+      }
+
+      function playCollectChime() {
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        [880, 1174.66].forEach((f, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f, now + idx * 0.07);
+          gain.gain.setValueAtTime(0.14, now + idx * 0.07);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.25);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + idx * 0.07);
+          osc.stop(now + idx * 0.07 + 0.28);
+        });
+      }
+
+      // ============================================================
+      // 3. SAMPLE HAND-DRAWN PLANES (SO SKY OPENS ALIVE)
+      // ============================================================
+      function createSamplePlaneDataUrl(style) {
+        const c = document.createElement('canvas');
+        c.width = 320;
+        c.height = 200;
+        const ctx = c.getContext('2d');
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        if (style === 'red') {
+          // Crayon Red Biplane
+          ctx.fillStyle = '#ef4444';
+          ctx.strokeStyle = '#991b1b';
+          ctx.lineWidth = 7;
+          // Body
+          ctx.beginPath();
+          ctx.moveTo(48, 102);
+          ctx.quadraticCurveTo(140, 62, 268, 86);
+          ctx.quadraticCurveTo(295, 102, 265, 124);
+          ctx.quadraticCurveTo(150, 134, 48, 112);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          // Wings
+          ctx.fillStyle = '#facc15';
+          ctx.beginPath();
+          ctx.moveTo(135, 76);
+          ctx.lineTo(175, 22);
+          ctx.lineTo(205, 28);
+          ctx.lineTo(185, 78);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(135, 125);
+          ctx.lineTo(172, 178);
+          ctx.lineTo(202, 170);
+          ctx.lineTo(182, 124);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Tail
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.moveTo(52, 95);
+          ctx.lineTo(28, 52);
+          ctx.lineTo(66, 56);
+          ctx.lineTo(84, 92);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Cockpit window
+          ctx.fillStyle = '#e0f2fe';
+          ctx.beginPath();
+          ctx.arc(218, 95, 17, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (style === 'rainbow') {
+          // Rainbow Rocket Plane
+          ctx.strokeStyle = '#312e81';
+          ctx.lineWidth = 7;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(55, 100);
+          ctx.quadraticCurveTo(155, 50, 285, 100);
+          ctx.quadraticCurveTo(155, 150, 55, 100);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Rainbow stripes
+          const stripes = ['#f43f5e', '#f97316', '#facc15', '#22c55e', '#3b82f6'];
+          stripes.forEach((col, i) => {
+            ctx.strokeStyle = col;
+            ctx.lineWidth = 8;
+            ctx.beginPath();
+            ctx.moveTo(95 + i * 24, 78);
+            ctx.lineTo(95 + i * 24, 122);
+            ctx.stroke();
+          });
+
+          // Fins
+          ctx.strokeStyle = '#312e81';
+          ctx.lineWidth = 6;
+          ctx.fillStyle = '#a855f7';
+          ctx.beginPath();
+          ctx.moveTo(72, 82);
+          ctx.lineTo(42, 40);
+          ctx.lineTo(106, 70);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(72, 118);
+          ctx.lineTo(42, 160);
+          ctx.lineTo(106, 130);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Nose star
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(236, 100, 14, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          // Mint Whale Airship
+          ctx.strokeStyle = '#065f46';
+          ctx.lineWidth = 7;
+          ctx.fillStyle = '#34d399';
+          ctx.beginPath();
+          ctx.ellipse(165, 100, 102, 52, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Belly
+          ctx.fillStyle = '#ecfdf5';
+          ctx.beginPath();
+          ctx.ellipse(178, 124, 68, 22, 0, 0, Math.PI);
+          ctx.fill();
+
+          // Tail
+          ctx.fillStyle = '#34d399';
+          ctx.beginPath();
+          ctx.moveTo(64, 100);
+          ctx.lineTo(24, 65);
+          ctx.lineTo(36, 100);
+          ctx.lineTo(24, 135);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Cute eye + smile
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(225, 88, 7, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = '#065f46';
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.arc(222, 108, 14, 0.1 * Math.PI, 0.75 * Math.PI);
+          ctx.stroke();
+
+          // Top propeller fin
+          ctx.fillStyle = '#fb923c';
+          ctx.beginPath();
+          ctx.ellipse(160, 46, 32, 12, -0.15, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        return c.toDataURL('image/png');
+      }
+
+      function loadHangar() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              state.hangar = parsed;
+              return;
+            }
+          }
+        } catch (e) {
+          // Storage unavailable in sandboxed context; fall back to memory
+        }
+
+        // Seed 3 charming sample hand-drawn planes
+        state.hangar = [
+          {
+            id: 'sample-1',
+            name: '红蜻蜓号',
+            dataUrl: createSamplePlaneDataUrl('red'),
+            soundType: 'prop',
+            trailColor: '#fb7185',
+            active: true,
+            createdAt: Date.now() - 3600000
+          },
+          {
+            id: 'sample-2',
+            name: '彩虹火箭号',
+            dataUrl: createSamplePlaneDataUrl('rainbow'),
+            soundType: 'jet',
+            trailColor: '#38bdf8',
+            active: true,
+            createdAt: Date.now() - 1800000
+          },
+          {
+            id: 'sample-3',
+            name: '薄荷鲸鱼艇',
+            dataUrl: createSamplePlaneDataUrl('whale'),
+            soundType: 'magic',
+            trailColor: '#34d399',
+            active: true,
+            createdAt: Date.now() - 600000
+          }
+        ];
+        saveHangar();
+      }
+
+      function saveHangar() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.hangar));
+        } catch (e) {
+          // Ignore quota or storage restriction errors
+        }
+        updateHangarBadges();
+      }
+
+      function updateHangarBadges() {
+        const activeCount = state.hangar.filter(p => p.active).length;
+        document.getElementById('hangar-count-badge').textContent = String(state.hangar.length);
+        document.getElementById('sky-status-text').textContent =
+          activeCount > 0 ? `天空中有 ${activeCount} 架飞机` : '天空空空的，快画一架吧';
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.style.opacity = '1';
+        clearTimeout(el._t);
+        el._t = setTimeout(() => {
+          el.style.opacity = '0';
+        }, 2200);
+      }
+
+      // ============================================================
+      // 4. SKY ENGINE (PARALLAX CLOUDS, PLANES, PARTICLES, PILOT)
+      // ============================================================
+      const skyCanvas = document.getElementById('sky-canvas');
+      const skyCtx = skyCanvas.getContext('2d');
+      let skyW = window.innerWidth;
+      let skyH = window.innerHeight;
+      let rafId = null;
+      let lastTime = 0;
+
+      function resizeSkyCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        skyW = window.innerWidth;
+        skyH = window.innerHeight;
+        skyCanvas.width = Math.floor(skyW * dpr);
+        skyCanvas.height = Math.floor(skyH * dpr);
+        skyCanvas.style.width = skyW + 'px';
+        skyCanvas.style.height = skyH + 'px';
+        skyCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function initSkyEnvironment() {
+        state.clouds = [];
+        for (let i = 0; i < 12; i++) {
+          const layer = i % 3; // 0 = far, 1 = mid, 2 = near
+          state.clouds.push({
+            x: Math.random() * skyW,
+            y: 60 + Math.random() * (skyH * 0.62),
+            scale: 0.55 + layer * 0.35 + Math.random() * 0.25,
+            speed: 10 + layer * 14 + Math.random() * 8,
+            layer,
+            puffOffset: 0
+          });
+        }
+
+        state.stars = [];
+        for (let i = 0; i < 75; i++) {
+          state.stars.push({
+            x: Math.random(),
+            y: Math.random() * 0.72,
+            r: 1 + Math.random() * 2.2,
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+
+        spawnCollectibles();
+      }
+
+      function spawnCollectibles() {
+        state.collectibles = [];
+        for (let i = 0; i < 5; i++) {
+          state.collectibles.push(makeCollectible());
+        }
+      }
+
+      function makeCollectible() {
+        const isRing = Math.random() < 0.35;
+        return {
+          x: 90 + Math.random() * Math.max(200, skyW - 180),
+          y: 110 + Math.random() * Math.max(180, skyH - 260),
+          type: isRing ? 'ring' : 'star',
+          phase: Math.random() * Math.PI * 2,
+          radius: isRing ? 34 : 22
+        };
+      }
+
+      function syncFlyingPlanes(launchNewId = null) {
+        const existingMap = new Map(state.planes.map(p => [p.id, p]));
+        const nextPlanes = [];
+
+        state.hangar.forEach((item, idx) => {
+          if (!item.active) return;
+          if (existingMap.has(item.id) && item.id !== launchNewId) {
+            nextPlanes.push(existingMap.get(item.id));
+          } else {
+            const img = new Image();
+            img.src = item.dataUrl;
+            const isFreshLaunch = item.id === launchNewId;
+            const startX = isFreshLaunch ? 60 : (100 + Math.random() * Math.max(200, skyW - 200));
+            const startY = isFreshLaunch ? skyH - 110 : (110 + (idx % 4) * ((skyH - 260) / 4));
+            nextPlanes.push({
+              id: item.id,
+              name: item.name,
+              soundType: item.soundType || 'jet',
+              trailColor: item.trailColor || PALETTE_COLORS[idx % PALETTE_COLORS.length],
+              img,
+              x: startX,
+              y: startY,
+              vx: isFreshLaunch ? 260 : (75 + Math.random() * 55),
+              vy: isFreshLaunch ? -160 : (Math.random() - 0.5) * 30,
+              angle: isFreshLaunch ? -0.5 : 0,
+              baseY: Math.max(110, Math.min(skyH - 190, startY)),
+              waveAmp: 22 + Math.random() * 34,
+              waveFreq: 0.8 + Math.random() * 0.7,
+              wavePhase: Math.random() * Math.PI * 2,
+              size: 108,
+              loopTimer: isFreshLaunch ? 0.01 : 0,
+              loopDuration: 1.05,
+              trail: [],
+              launchBoost: isFreshLaunch ? 1.2 : 0
+            });
+            if (isFreshLaunch) {
+              emitBurst(startX, startY, item.trailColor || '#f97316', 24);
+              playEngineSound(item.soundType || 'jet');
+            }
+          }
+        });
+
+        state.planes = nextPlanes;
+        if (!state.pilotPlaneId || !state.planes.some(p => p.id === state.pilotPlaneId)) {
+          state.pilotPlaneId = state.planes.length > 0 ? state.planes[state.planes.length - 1].id : null;
+        }
+        updateHangarBadges();
+      }
+
+      function emitBurst(x, y, color, count = 18) {
+        const colors = [color, '#fde047', '#ffffff', '#38bdf8', '#fb7185'];
+        for (let i = 0; i < count; i++) {
+          const ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+          const spd = 45 + Math.random() * 140;
+          state.particles.push({
+            x,
+            y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            r: 4 + Math.random() * 6,
+            life: 0.7 + Math.random() * 0.45,
+            maxLife: 1.15,
+            color: colors[i % colors.length]
+          });
+        }
+      }
+
+      function drawCloud(ctx, x, y, scale, color) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(scale, scale);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(0, 0, 32, 0, Math.PI * 2);
+        ctx.arc(28, -12, 36, 0, Math.PI * 2);
+        ctx.arc(62, -4, 30, 0, Math.PI * 2);
+        ctx.arc(82, 12, 22, 0, Math.PI * 2);
+        ctx.arc(-22, 12, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawSkyBackground(ctx, t) {
+        const theme = SKY_THEMES[state.themeIdx];
+        const grad = ctx.createLinearGradient(0, 0, 0, skyH);
+        grad.addColorStop(0, theme.skyTop);
+        grad.addColorStop(0.58, theme.skyMid);
+        grad.addColorStop(1, theme.skyBot);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, skyW, skyH);
+
+        // Twinkling Stars
+        if (theme.stars) {
+          state.stars.forEach(s => {
+            const alpha = 0.35 + 0.65 * Math.abs(Math.sin(t * 1.6 + s.phase));
+            ctx.fillStyle = `rgba(255,255,255,${alpha.toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(s.x * skyW, s.y * skyH, s.r, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        }
+
+        // Aurora Ribbons
+        if (theme.aurora) {
+          ctx.save();
+          ctx.globalAlpha = 0.32;
+          for (let band = 0; band < 2; band++) {
+            const aGrad = ctx.createLinearGradient(0, skyH * 0.1, skyW, skyH * 0.45);
+            aGrad.addColorStop(0, band === 0 ? '#2dd4bf' : '#818cf8');
+            aGrad.addColorStop(0.5, band === 0 ? '#34d399' : '#c084fc');
+            aGrad.addColorStop(1, '#38bdf8');
+            ctx.fillStyle = aGrad;
+            ctx.beginPath();
+            ctx.moveTo(0, skyH * (0.28 + band * 0.08));
+            for (let x = 0; x <= skyW; x += 40) {
+              const y = skyH * (0.22 + band * 0.09) + Math.sin(x * 0.005 + t * 0.7 + band) * 34;
+              ctx.lineTo(x, y);
+            }
+            ctx.lineTo(skyW, 0);
+            ctx.lineTo(0, 0);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        // Sun / Moon
+        const cx = skyW * 0.84;
+        const cy = theme.celestial === 'sunset' ? skyH * 0.52 : skyH * 0.18;
+        if (theme.celestial === 'sun' || theme.celestial === 'sunset') {
+          const sunGlow = ctx.createRadialGradient(cx, cy, 12, cx, cy, 90);
+          sunGlow.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+          sunGlow.addColorStop(0.4, 'rgba(253, 224, 71, 0.4)');
+          sunGlow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+          ctx.fillStyle = sunGlow;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 90, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 32, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = '#fef9c3';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 28, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = theme.skyTop;
+          ctx.beginPath();
+          ctx.arc(cx + 10, cy - 6, 24, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Far Clouds (Layer 0)
+        state.clouds.filter(c => c.layer === 0).forEach(c => {
+          drawCloud(ctx, c.x, c.y, c.scale, theme.cloudColor);
+        });
+
+        // Distant Rolling Hills (Storybook Parallax)
+        ctx.fillStyle = theme.hillBack;
+        ctx.beginPath();
+        ctx.moveTo(0, skyH);
+        for (let x = 0; x <= skyW; x += 30) {
+          const y = skyH - 95 - Math.sin(x * 0.004 + t * 0.12) * 26 - Math.cos(x * 0.009) * 14;
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(skyW, skyH);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = theme.hillFront;
+        ctx.beginPath();
+        ctx.moveTo(0, skyH);
+        for (let x = 0; x <= skyW; x += 30) {
+          const y = skyH - 52 - Math.sin(x * 0.006 + t * 0.25 + 1.5) * 18;
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(skyW, skyH);
+        ctx.closePath();
+        ctx.fill();
+
+        // Mid Clouds (Layer 1)
+        state.clouds.filter(c => c.layer === 1).forEach(c => {
+          drawCloud(ctx, c.x, c.y, c.scale, theme.cloudColor);
+        });
+      }
+
+      function drawCollectibles(ctx, t) {
+        if (state.mode !== 'pilot') return;
+        state.collectibles.forEach(item => {
+          const bob = Math.sin(t * 3 + item.phase) * 7;
+          const x = item.x;
+          const y = item.y + bob;
+          ctx.save();
+          ctx.translate(x, y);
+
+          if (item.type === 'ring') {
+            ctx.lineWidth = 7;
+            ctx.strokeStyle = '#fb7185';
+            ctx.beginPath();
+            ctx.arc(0, 0, item.radius, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = '#fde047';
+            ctx.beginPath();
+            ctx.arc(0, 0, item.radius - 6, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.strokeStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.arc(0, 0, item.radius - 11, 0, Math.PI * 2);
+            ctx.stroke();
+          } else {
+            ctx.rotate(Math.sin(t * 2 + item.phase) * 0.25);
+            ctx.fillStyle = '#fde047';
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            for (let i = 0; i < 5; i++) {
+              const a = (i * 4 * Math.PI) / 5 - Math.PI / 2;
+              const px = Math.cos(a) * item.radius;
+              const py = Math.sin(a) * item.radius;
+              if (i === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.restore();
+        });
+      }
+
+      function updateAndDrawSky(ts) {
+        const dt = Math.min((ts - lastTime) / 1000 || 0.016, 0.05);
+        lastTime = ts;
+        const t = ts / 1000;
+
+        // Update clouds
+        state.clouds.forEach(c => {
+          c.x -= c.speed * dt;
+          if (c.x < -180) {
+            c.x = skyW + 120;
+            c.y = 60 + Math.random() * (skyH * 0.58);
+          }
+        });
+
+        drawSkyBackground(skyCtx, t);
+        drawCollectibles(skyCtx, t);
+
+        // Update & Draw Planes
+        state.planes.forEach(p => {
+          const isPiloted = state.mode === 'pilot' && p.id === state.pilotPlaneId;
+
+          if (p.launchBoost > 0) {
+            p.launchBoost = Math.max(0, p.launchBoost - dt);
+          }
+
+          if (isPiloted) {
+            // Keyboard or pointer steering
+            let dx = 0;
+            let dy = 0;
+            if (state.keysPressed['ArrowRight'] || state.keysPressed['KeyD']) dx += 1;
+            if (state.keysPressed['ArrowLeft'] || state.keysPressed['KeyA']) dx -= 1;
+            if (state.keysPressed['ArrowDown'] || state.keysPressed['KeyS']) dy += 1;
+            if (state.keysPressed['ArrowUp'] || state.keysPressed['KeyW']) dy -= 1;
+
+            if (dx !== 0 || dy !== 0) {
+              const len = Math.hypot(dx, dy);
+              p.vx += ((dx / len) * 290 - p.vx) * Math.min(1, dt * 6);
+              p.vy += ((dy / len) * 290 - p.vy) * Math.min(1, dt * 6);
+            } else if (state.pilotTarget.active) {
+              const tx = state.pilotTarget.x - p.x;
+              const ty = state.pilotTarget.y - p.y;
+              const dist = Math.hypot(tx, ty);
+              if (dist > 14) {
+                const spd = Math.min(340, dist * 2.4);
+                p.vx += ((tx / dist) * spd - p.vx) * Math.min(1, dt * 7);
+                p.vy += ((ty / dist) * spd - p.vy) * Math.min(1, dt * 7);
+              }
+            }
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.x = Math.max(40, Math.min(skyW - 40, p.x));
+            p.y = Math.max(70, Math.min(skyH - 95, p.y));
+            p.angle = Math.atan2(p.vy, p.vx);
+
+            // Check collectibles
+            for (let i = state.collectibles.length - 1; i >= 0; i--) {
+              const c = state.collectibles[i];
+              if (Math.hypot(p.x - c.x, p.y - c.y) < c.radius + 42) {
+                state.pilotScore += c.type === 'ring' ? 3 : 1;
+                document.getElementById('pilot-score-val').textContent = String(state.pilotScore);
+                emitBurst(c.x, c.y, c.type === 'ring' ? '#38bdf8' : '#fde047', 20);
+                playCollectChime();
+                state.collectibles[i] = makeCollectible();
+              }
+            }
+          } else {
+            // Cruise AI with organic sine bobbing + optional loop-de-loop
+            if (p.loopTimer > 0) {
+              p.loopTimer += dt;
+              const prog = Math.min(1, p.loopTimer / p.loopDuration);
+              const loopAngle = prog * Math.PI * 2;
+              const loopSpeed = 240;
+              p.vx = Math.cos(loopAngle) * loopSpeed;
+              p.vy = -Math.sin(loopAngle) * loopSpeed;
+              p.x += p.vx * dt;
+              p.y += p.vy * dt;
+              p.angle = Math.atan2(p.vy, p.vx);
+
+              // Extra colorful loop smoke
+              if (Math.random() < 0.7) {
+                state.particles.push({
+                  x: p.x,
+                  y: p.y,
+                  vx: (Math.random() - 0.5) * 30,
+                  vy: (Math.random() - 0.5) * 30,
+                  r: 5 + Math.random() * 6,
+                  life: 0.65,
+                  maxLife: 0.65,
+                  color: PALETTE_COLORS[Math.floor(Math.random() * PALETTE_COLORS.length)]
+                });
+              }
+
+              if (p.loopTimer >= p.loopDuration) {
+                p.loopTimer = 0;
+                p.vx = 95 + Math.random() * 45;
+                p.vy = 0;
+                p.baseY = Math.max(100, Math.min(skyH - 170, p.y));
+              }
+            } else {
+              const targetVx = p.launchBoost > 0 ? 220 : (85 + (p.waveFreq * 28));
+              p.vx += (targetVx - p.vx) * Math.min(1, dt * 2.5);
+              const targetY = p.baseY + Math.sin(t * p.waveFreq + p.wavePhase) * p.waveAmp;
+              p.vy = (targetY - p.y) * 2.2;
+              p.x += p.vx * dt;
+              p.y += p.vy * dt;
+              p.angle = Math.atan2(p.vy, p.vx);
+
+              if (p.x > skyW + 90) {
+                p.x = -90;
+                p.baseY = 100 + Math.random() * Math.max(150, skyH - 270);
+                p.y = p.baseY;
+                p.trail = [];
+              }
+            }
+          }
+
+          // Record contrail ribbon point
+          const tailX = p.x - Math.cos(p.angle) * 38;
+          const tailY = p.y - Math.sin(p.angle) * 38;
+          p.trail.push({ x: tailX, y: tailY });
+          if (p.trail.length > 26) p.trail.shift();
+
+          // Draw contrail
+          if (p.trail.length > 2) {
+            for (let i = 1; i < p.trail.length; i++) {
+              const ratio = i / p.trail.length;
+              skyCtx.strokeStyle = p.trailColor;
+              skyCtx.globalAlpha = ratio * 0.5;
+              skyCtx.lineWidth = ratio * 9;
+              skyCtx.lineCap = 'round';
+              skyCtx.beginPath();
+              skyCtx.moveTo(p.trail[i - 1].x, p.trail[i - 1].y);
+              skyCtx.lineTo(p.trail[i].x, p.trail[i].y);
+              skyCtx.stroke();
+            }
+            skyCtx.globalAlpha = 1;
+          }
+
+          // Draw Plane Sprite
+          skyCtx.save();
+          skyCtx.translate(p.x, p.y);
+          if (isPiloted) {
+            // Soft highlight halo for piloted plane
+            skyCtx.strokeStyle = 'rgba(253, 224, 71, 0.85)';
+            skyCtx.lineWidth = 3;
+            skyCtx.setLineDash([6, 5]);
+            skyCtx.beginPath();
+            skyCtx.arc(0, 0, 58, 0, Math.PI * 2);
+            skyCtx.stroke();
+            skyCtx.setLineDash([]);
+          }
+          skyCtx.rotate(p.angle);
+          // Flip vertically if flying upside down in pilot mode so it stays upright
+          if (Math.abs(p.angle) > Math.PI / 2 && p.loopTimer === 0) {
+            skyCtx.scale(1, -1);
+          }
+
+          if (p.img.complete && p.img.naturalWidth > 0) {
+            const aspect = p.img.naturalWidth / p.img.naturalHeight;
+            const drawW = p.size;
+            const drawH = drawW / aspect;
+            skyCtx.drawImage(p.img, -drawW / 2, -drawH / 2, drawW, drawH);
+          }
+          skyCtx.restore();
+
+          // Plane Name Tag
+          skyCtx.save();
+          skyCtx.font = '700 12px Inter, sans-serif';
+          skyCtx.textAlign = 'center';
+          const labelW = skyCtx.measureText(p.name).width + 14;
+          skyCtx.fillStyle = 'rgba(15, 23, 42, 0.42)';
+          roundRect(skyCtx, p.x - labelW / 2, p.y + 44, labelW, 20, 10);
+          skyCtx.fill();
+          skyCtx.fillStyle = '#ffffff';
+          skyCtx.fillText(p.name, p.x, p.y + 58);
+          skyCtx.restore();
+        });
+
+        // Foreground Clouds (Layer 2)
+        const theme = SKY_THEMES[state.themeIdx];
+        state.clouds.filter(c => c.layer === 2).forEach(c => {
+          drawCloud(skyCtx, c.x, c.y, c.scale, theme.cloudColor);
+        });
+
+        // Particles
+        for (let i = state.particles.length - 1; i >= 0; i--) {
+          const pt = state.particles[i];
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.life -= dt;
+          if (pt.life <= 0) {
+            state.particles.splice(i, 1);
+            continue;
+          }
+          skyCtx.save();
+          skyCtx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+          skyCtx.fillStyle = pt.color;
+          skyCtx.beginPath();
+          skyCtx.arc(pt.x, pt.y, pt.r * (pt.life / pt.maxLife), 0, Math.PI * 2);
+          skyCtx.fill();
+          skyCtx.restore();
+        }
+
+        rafId = requestAnimationFrame(updateAndDrawSky);
+      }
+
+      function roundRect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      // Sky Canvas Interaction (Tap to Loop OR Drag to Pilot)
+      skyCanvas.addEventListener('pointerdown', (e) => {
+        ensureAudio();
+        const rect = skyCanvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+
+        if (state.mode === 'pilot') {
+          // Check if tapping a different plane to switch pilot focus
+          const tapped = state.planes.find(p => Math.hypot(p.x - x, p.y - y) < 58);
+          if (tapped && tapped.id !== state.pilotPlaneId) {
+            state.pilotPlaneId = tapped.id;
+            playEngineSound(tapped.soundType);
+            showToast(`已切换驾驶：${tapped.name}`);
+          }
+          state.pilotTarget = { x, y, active: true };
+          return;
+        }
+
+        // Cruise mode: tap plane to do a barrel-roll / loop!
+        let hit = false;
+        for (let i = state.planes.length - 1; i >= 0; i--) {
+          const p = state.planes[i];
+          if (Math.hypot(p.x - x, p.y - y) < 62) {
+            p.loopTimer = 0.01;
+            emitBurst(p.x, p.y, p.trailColor, 22);
+            playEngineSound(p.soundType);
+            hit = true;
+            break;
+          }
+        }
+        if (!hit) {
+          emitBurst(x, y, '#ffffff', 8);
+        }
+      });
+
+      skyCanvas.addEventListener('pointermove', (e) => {
+        if (state.mode === 'pilot' && state.pilotTarget.active) {
+          const rect = skyCanvas.getBoundingClientRect();
+          state.pilotTarget.x = e.clientX - rect.left;
+          state.pilotTarget.y = e.clientY - rect.top;
+        }
+      });
+
+      window.addEventListener('pointerup', () => {
+        state.pilotTarget.active = false;
+      });
+
+      window.addEventListener('keydown', (e) => {
+        state.keysPressed[e.code] = true;
+      });
+      window.addEventListener('keyup', (e) => {
+        state.keysPressed[e.code] = false;
+      });
+
+      // ============================================================
+      // 5. DRAWING STUDIO (CANVAS2D + PRESSURE + FLOOD-FILL CUTOUT)
+      // ============================================================
+      const drawCanvas = document.getElementById('draw-canvas');
+      const drawCtx = drawCanvas.getContext('2d', { willReadFrequently: true });
+      const drawStage = document.getElementById('draw-stage');
+
+      function initDrawPalette() {
+        const container = document.getElementById('color-palette');
+        container.innerHTML = '';
+        PALETTE_COLORS.forEach((hex, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'color-swatch w-8 h-8 sm:w-9 sm:h-9 rounded-full shrink-0 border-2 border-white shadow-sm' + (idx === 0 ? ' active' : '');
+          btn.style.backgroundColor = hex;
+          btn.setAttribute('aria-label', '颜色 ' + hex);
+          btn.addEventListener('click', () => {
+            state.drawColor = hex;
+            state.isEraser = false;
+            updateToolHighlight();
+            container.querySelectorAll('.color-swatch').forEach(el => el.classList.remove('active'));
+            btn.classList.add('active');
+          });
+          container.appendChild(btn);
+        });
+      }
+
+      function updateToolHighlight() {
+        const eraserBtn = document.getElementById('btn-tool-eraser');
+        if (state.isEraser) {
+          eraserBtn.classList.add('bg-amber-100', 'text-amber-800', 'ring-2', 'ring-amber-400');
+          eraserBtn.classList.remove('bg-slate-100', 'text-slate-700');
+        } else {
+          eraserBtn.classList.remove('bg-amber-100', 'text-amber-800', 'ring-2', 'ring-amber-400');
+          eraserBtn.classList.add('bg-slate-100', 'text-slate-700');
+        }
+      }
+
+      function resizeDrawCanvas(preserveContent = true) {
+        const rect = drawStage.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return;
+
+        let snapshot = null;
+        if (preserveContent && drawCanvas.width > 0 && drawCanvas.height > 0) {
+          snapshot = document.createElement('canvas');
+          snapshot.width = drawCanvas.width;
+          snapshot.height = drawCanvas.height;
+          snapshot.getContext('2d').drawImage(drawCanvas, 0, 0);
+        }
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        drawCanvas.width = Math.floor(rect.width * dpr);
+        drawCanvas.height = Math.floor(rect.height * dpr);
+        drawCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        if (snapshot) {
+          drawCtx.drawImage(snapshot, 0, 0, rect.width, rect.height);
+        }
+      }
+
+      function pushUndoSnapshot() {
+        const snap = document.createElement('canvas');
+        snap.width = drawCanvas.width;
+        snap.height = drawCanvas.height;
+        snap.getContext('2d').drawImage(drawCanvas, 0, 0);
+        state.undoStack.push(snap);
+        if (state.undoStack.length > 20) state.undoStack.shift();
+      }
+
+      function getDrawCoords(e) {
+        const rect = drawCanvas.getBoundingClientRect();
+        return {
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top,
+          pressure: e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.65
+        };
+      }
+
+      drawCanvas.addEventListener('pointerdown', (e) => {
+        if (state.penOnly && e.pointerType !== 'pen') return;
+        e.preventDefault();
+        drawCanvas.setPointerCapture(e.pointerId);
+        state.activePointerId = e.pointerId;
+        state.isDrawing = true;
+        pushUndoSnapshot();
+
+        const pt = getDrawCoords(e);
+        state.lastPt = pt;
+        state.midPt = pt;
+
+        // Draw initial dot
+        drawCtx.save();
+        drawCtx.globalCompositeOperation = state.isEraser ? 'destination-out' : 'source-over';
+        drawCtx.fillStyle = state.drawColor;
+        const r = (state.drawSize * (0.65 + pt.pressure * 0.7)) / 2;
+        drawCtx.beginPath();
+        drawCtx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        drawCtx.fill();
+        drawCtx.restore();
+      });
+
+      drawCanvas.addEventListener('pointermove', (e) => {
+        if (!state.isDrawing || e.pointerId !== state.activePointerId) return;
+        e.preventDefault();
+        const pt = getDrawCoords(e);
+        const midX = (state.lastPt.x + pt.x) / 2;
+        const midY = (state.lastPt.y + pt.y) / 2;
+
+        drawCtx.save();
+        drawCtx.globalCompositeOperation = state.isEraser ? 'destination-out' : 'source-over';
+        drawCtx.strokeStyle = state.drawColor;
+        drawCtx.lineCap = 'round';
+        drawCtx.lineJoin = 'round';
+        const width = state.drawSize * (state.isEraser ? 1.8 : (0.65 + pt.pressure * 0.7));
+        drawCtx.lineWidth = width;
+        drawCtx.beginPath();
+        drawCtx.moveTo(state.midPt.x, state.midPt.y);
+        drawCtx.quadraticCurveTo(state.lastPt.x, state.lastPt.y, midX, midY);
+        drawCtx.stroke();
+        drawCtx.restore();
+
+        state.lastPt = pt;
+        state.midPt = { x: midX, y: midY };
+      });
+
+      function endDrawStroke(e) {
+        if (e.pointerId !== state.activePointerId) return;
+        state.isDrawing = false;
+        state.activePointerId = null;
+      }
+      drawCanvas.addEventListener('pointerup', endDrawStroke);
+      drawCanvas.addEventListener('pointercancel', endDrawStroke);
+
+      // White-paper Flood-Fill Background Removal (Frontend Pure Canvas)
+      function renderImportedPhotoWithCutout(threshold) {
+        const img = state.importedPhotoImg;
+        if (!img) return;
+        const rect = drawCanvas.getBoundingClientRect();
+        const off = document.createElement('canvas');
+        const maxSide = 640;
+        const scale = Math.min(maxSide / img.width, maxSide / img.height, 1);
+        off.width = Math.max(1, Math.round(img.width * scale));
+        off.height = Math.max(1, Math.round(img.height * scale));
+        const octx = off.getContext('2d', { willReadFrequently: true });
+        octx.drawImage(img, 0, 0, off.width, off.height);
+
+        const imgData = octx.getImageData(0, 0, off.width, off.height);
+        const d = imgData.data;
+        const w = off.width;
+        const h = off.height;
+
+        // Sample average border color as paper background
+        const visited = new Uint8Array(w * h);
+        const queue = [];
+
+        function isPaperPixel(idx) {
+          const r = d[idx];
+          const g = d[idx + 1];
+          const b = d[idx + 2];
+          const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+          const maxC = Math.max(r, g, b);
+          const minC = Math.min(r, g, b);
+          const sat = maxC - minC;
+          return luma > (255 - threshold * 1.45) && sat < (threshold * 0.95);
+        }
+
+        // Seed border pixels
+        for (let x = 0; x < w; x++) {
+          queue.push(x, (h - 1) * w + x);
+        }
+        for (let y = 1; y < h - 1; y++) {
+          queue.push(y * w, y * w + (w - 1));
+        }
+
+        let head = 0;
+        while (head < queue.length) {
+          const p = queue[head++];
+          if (visited[p]) continue;
+          visited[p] = 1;
+          const idx = p * 4;
+          if (!isPaperPixel(idx)) continue;
+          d[idx + 3] = 0; // make transparent
+
+          const x = p % w;
+          const y = (p - x) / w;
+          if (x > 0 && !visited[p - 1]) queue.push(p - 1);
+          if (x < w - 1 && !visited[p + 1]) queue.push(p + 1);
+          if (y > 0 && !visited[p - w]) queue.push(p - w);
+          if (y < h - 1 && !visited[p + w]) queue.push(p + w);
+        }
+
+        octx.putImageData(imgData, 0, 0);
+
+        // Draw centered onto main drawing canvas
+        drawCtx.clearRect(0, 0, rect.width, rect.height);
+        const fit = Math.min((rect.width * 0.8) / off.width, (rect.height * 0.8) / off.height);
+        const dw = off.width * fit;
+        const dh = off.height * fit;
+        drawCtx.drawImage(off, (rect.width - dw) / 2, (rect.height - dh) / 2, dw, dh);
+      }
+
+      // Trim transparent margins & resize to <= 512px
+      function extractTrimmedPlaneCanvas() {
+        const w = drawCanvas.width;
+        const h = drawCanvas.height;
+        const imgData = drawCtx.getImageData(0, 0, w, h);
+        const d = imgData.data;
+
+        let minX = w, minY = h, maxX = -1, maxY = -1;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            if (d[(y * w + x) * 4 + 3] > 18) {
+              if (x < minX) minX = x;
+              if (y < minY) minY = y;
+              if (x > maxX) maxX = x;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        if (maxX < minX || maxY < minY) return null;
+
+        const pad = 12;
+        minX = Math.max(0, minX - pad);
+        minY = Math.max(0, minY - pad);
+        maxX = Math.min(w - 1, maxX + pad);
+        maxY = Math.min(h - 1, maxY + pad);
+
+        const cw = maxX - minX + 1;
+        const ch = maxY - minY + 1;
+        const maxSide = 512;
+        const scale = Math.min(maxSide / cw, maxSide / ch, 1);
+
+        const out = document.createElement('canvas');
+        out.width = Math.max(1, Math.round(cw * scale));
+        out.height = Math.max(1, Math.round(ch * scale));
+        out.getContext('2d').drawImage(drawCanvas, minX, minY, cw, ch, 0, 0, out.width, out.height);
+        return out;
+      }
+
+      // ============================================================
+      // 6. CALIBRATION MODAL LOGIC
+      // ============================================================
+      function renderCalibrationPreview() {
+        const preview = document.getElementById('calibrate-preview-canvas');
+        const pctx = preview.getContext('2d');
+        pctx.clearRect(0, 0, preview.width, preview.height);
+        if (!state.calRawCanvas) return;
+
+        const src = state.calRawCanvas;
+        const maxDim = 156;
+        const scale = Math.min(maxDim / src.width, maxDim / src.height);
+        const dw = src.width * scale;
+        const dh = src.height * scale;
+
+        pctx.save();
+        pctx.translate(preview.width / 2, preview.height / 2);
+        pctx.rotate((state.calRotation * Math.PI) / 180);
+        if (state.calFlipX) pctx.scale(-1, 1);
+        pctx.drawImage(src, -dw / 2, -dh / 2, dw, dh);
+        pctx.restore();
+      }
+
+      function exportCalibratedDataUrl() {
+        const src = state.calRawCanvas;
+        const rad = (state.calRotation * Math.PI) / 180;
+        const absCos = Math.abs(Math.cos(rad));
+        const absSin = Math.abs(Math.sin(rad));
+        const newW = Math.ceil(src.width * absCos + src.height * absSin);
+        const newH = Math.ceil(src.width * absSin + src.height * absCos);
+        const scale = Math.min(512 / newW, 512 / newH, 1);
+
+        const out = document.createElement('canvas');
+        out.width = Math.max(1, Math.round(newW * scale));
+        out.height = Math.max(1, Math.round(newH * scale));
+        const octx = out.getContext('2d');
+        octx.translate(out.width / 2, out.height / 2);
+        octx.rotate(rad);
+        if (state.calFlipX) octx.scale(-1, 1);
+        octx.drawImage(src, (-src.width * scale) / 2, (-src.height * scale) / 2, src.width * scale, src.height * scale);
+        return out.toDataURL('image/png');
+      }
+
+      // ============================================================
+      // 7. HANGAR MODAL RENDERING
+      // ============================================================
+      function renderHangarGrid() {
+        const grid = document.getElementById('hangar-grid');
+        grid.innerHTML = '';
+
+        if (state.hangar.length === 0) {
+          grid.innerHTML = '<div class="col-span-full py-12 text-center text-slate-400 text-sm">机库里还没有飞机，快去画一架吧！</div>';
+          return;
+        }
+
+        state.hangar.forEach(item => {
+          const card = document.createElement('div');
+          card.className = 'rounded-2xl border border-slate-200 bg-slate-50/70 p-3 flex flex-col gap-2.5';
+
+          const dateStr = new Date(item.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+          card.innerHTML = `
+            <div class="relative h-28 rounded-xl checkerboard flex items-center justify-center p-2 overflow-hidden">
+              <img src="${item.dataUrl}" alt="${item.name}" class="max-w-full max-h-full object-contain" />
+              <span class="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold ${item.active ? 'bg-emerald-500 text-white' : 'bg-slate-300 text-slate-700'}">
+                ${item.active ? '飞行中' : '停机坪'}
+              </span>
+            </div>
+            <div class="flex items-center justify-between gap-1">
+              <div class="font-bold text-sm text-slate-800 truncate">${item.name}</div>
+              <div class="text-[11px] text-slate-400 shrink-0">${dateStr}</div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button data-act="toggle" class="btn-bouncy flex-1 py-1.5 rounded-lg text-xs font-bold ${item.active ? 'bg-slate-200 text-slate-700' : 'bg-sky-500 text-white'}">
+                ${item.active ? '召回' : '起飞'}
+              </button>
+              <button data-act="pilot" class="btn-bouncy px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-100 text-amber-800" title="驾驶这架飞机">
+                驾驶
+              </button>
+              <button data-act="delete" class="btn-bouncy px-2 py-1.5 rounded-lg text-xs font-bold bg-rose-50 text-rose-600 hover:bg-rose-100" title="删除">
+                删
+              </button>
+            </div>
+          `;
+
+          card.querySelector('[data-act="toggle"]').addEventListener('click', () => {
+            item.active = !item.active;
+            saveHangar();
+            syncFlyingPlanes(item.active ? item.id : null);
+            renderHangarGrid();
+          });
+
+          card.querySelector('[data-act="pilot"]').addEventListener('click', () => {
+            item.active = true;
+            state.pilotPlaneId = item.id;
+            saveHangar();
+            syncFlyingPlanes();
+            setSkyMode('pilot');
+            document.getElementById('modal-hangar').classList.add('hidden');
+            showToast(`正在驾驶：${item.name}`);
+          });
+
+          card.querySelector('[data-act="delete"]').addEventListener('click', () => {
+            state.hangar = state.hangar.filter(p => p.id !== item.id);
+            saveHangar();
+            syncFlyingPlanes();
+            renderHangarGrid();
+          });
+
+          grid.appendChild(card);
+        });
+      }
+
+      // ============================================================
+      // 8. UI EVENT WIRING
+      // ============================================================
+      function setSkyMode(mode) {
+        state.mode = mode;
+        const btnCruise = document.getElementById('btn-mode-cruise');
+        const btnPilot = document.getElementById('btn-mode-pilot');
+        const scoreBadge = document.getElementById('pilot-score-badge');
+        const hint = document.getElementById('sky-hint-pill');
+
+        if (mode === 'pilot') {
+          btnPilot.className = 'btn-bouncy px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold flex items-center gap-1.5 bg-amber-500 text-white shadow-sm';
+          btnCruise.className = 'btn-bouncy px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold flex items-center gap-1.5 text-slate-600 hover:bg-slate-100';
+          scoreBadge.classList.remove('hidden');
+          scoreBadge.classList.add('flex');
+          hint.textContent = '按住屏幕拖动（或用方向键）驾驶飞机，去撞星星和彩虹圈！';
+        } else {
+          btnCruise.className = 'btn-bouncy px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold flex items-center gap-1.5 bg-sky-500 text-white shadow-sm';
+          btnPilot.className = 'btn-bouncy px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold flex items-center gap-1.5 text-slate-600 hover:bg-slate-100';
+          scoreBadge.classList.add('hidden');
+          scoreBadge.classList.remove('flex');
+          hint.textContent = '点一下天上的飞机，看它翻筋斗、喷彩烟！';
+        }
+      }
+
+      function wireEvents() {
+        // Sky Mode Buttons
+        document.getElementById('btn-mode-cruise').addEventListener('click', () => setSkyMode('cruise'));
+        document.getElementById('btn-mode-pilot').addEventListener('click', () => {
+          if (state.planes.length === 0) {
+            showToast('天上还没有飞机，先画一架吧！');
+            return;
+          }
+          setSkyMode('pilot');
+        });
+
+        // Theme Cycle
+        document.getElementById('btn-theme-cycle').addEventListener('click', () => {
+          state.themeIdx = (state.themeIdx + 1) % SKY_THEMES.length;
+          const th = SKY_THEMES[state.themeIdx];
+          document.getElementById('theme-icon').textContent = th.icon;
+          document.getElementById('theme-label').textContent = th.name;
+          showToast(`已切换天空：${th.name}`);
+        });
+
+        // Sound Toggle
+        document.getElementById('btn-sound-toggle').addEventListener('click', () => {
+          state.soundEnabled = !state.soundEnabled;
+          document.getElementById('icon-sound-on').classList.toggle('hidden', !state.soundEnabled);
+          document.getElementById('icon-sound-off').classList.toggle('hidden', state.soundEnabled);
+          showToast(state.soundEnabled ? '音效已开启' : '音效已静音');
+        });
+
+        // Open Draw Studio
+        document.getElementById('btn-open-draw').addEventListener('click', () => {
+          document.getElementById('view-draw').classList.remove('hidden');
+          requestAnimationFrame(() => resizeDrawCanvas(false));
+        });
+
+        document.getElementById('btn-draw-back').addEventListener('click', () => {
+          document.getElementById('view-draw').classList.add('hidden');
+          document.getElementById('photo-cutout-bar').classList.add('hidden');
+        });
+
+        // Open Hangar
+        document.getElementById('btn-open-hangar').addEventListener('click', () => {
+          renderHangarGrid();
+          document.getElementById('modal-hangar').classList.remove('hidden');
+        });
+        document.getElementById('btn-hangar-close').addEventListener('click', () => {
+          document.getElementById('modal-hangar').classList.add('hidden');
+        });
+
+        // Drawing Controls
+        document.getElementById('btn-toggle-guide').addEventListener('click', (e) => {
+          state.showGuide = !state.showGuide;
+          document.getElementById('draw-guide-svg').style.opacity = state.showGuide ? '0.25' : '0';
+          e.currentTarget.classList.toggle('bg-sky-50', state.showGuide);
+          e.currentTarget.classList.toggle('text-sky-700', state.showGuide);
+          e.currentTarget.classList.toggle('bg-white', !state.showGuide);
+          e.currentTarget.classList.toggle('text-slate-500', !state.showGuide);
+        });
+
+        document.getElementById('btn-toggle-pen-only').addEventListener('click', (e) => {
+          state.penOnly = !state.penOnly;
+          e.currentTarget.classList.toggle('bg-indigo-600', state.penOnly);
+          e.currentTarget.classList.toggle('text-white', state.penOnly);
+          e.currentTarget.classList.toggle('bg-white', !state.penOnly);
+          e.currentTarget.classList.toggle('text-slate-600', !state.penOnly);
+          showToast(state.penOnly ? '已开启：仅 Apple Pencil 可绘制' : '已关闭仅笔模式，手指也可画');
+        });
+
+        document.querySelectorAll('.btn-size').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.drawSize = Number(btn.dataset.size);
+            state.isEraser = false;
+            updateToolHighlight();
+            document.querySelectorAll('.btn-size').forEach(b => {
+              b.classList.remove('bg-white', 'shadow-sm', 'ring-2', 'ring-sky-400');
+            });
+            btn.classList.add('bg-white', 'shadow-sm', 'ring-2', 'ring-sky-400');
+          });
+        });
+
+        document.getElementById('btn-tool-eraser').addEventListener('click', () => {
+          state.isEraser = !state.isEraser;
+          updateToolHighlight();
+        });
+
+        document.getElementById('btn-draw-undo').addEventListener('click', () => {
+          if (state.undoStack.length === 0) return;
+          const prev = state.undoStack.pop();
+          const rect = drawCanvas.getBoundingClientRect();
+          drawCtx.clearRect(0, 0, rect.width, rect.height);
+          drawCtx.drawImage(prev, 0, 0, rect.width, rect.height);
+        });
+
+        document.getElementById('btn-draw-clear').addEventListener('click', () => {
+          pushUndoSnapshot();
+          const rect = drawCanvas.getBoundingClientRect();
+          drawCtx.clearRect(0, 0, rect.width, rect.height);
+          state.importedPhotoImg = null;
+          document.getElementById('photo-cutout-bar').classList.add('hidden');
+        });
+
+        // Photo Import (Auto White-Paper Cutout)
+        document.getElementById('input-photo-import').addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+              pushUndoSnapshot();
+              state.importedPhotoImg = img;
+              const slider = document.getElementById('slider-cutout-threshold');
+              renderImportedPhotoWithCutout(Number(slider.value));
+              document.getElementById('photo-cutout-bar').classList.remove('hidden');
+              showToast('已自动去除白纸背景，可用滑块微调！');
+            };
+            img.src = reader.result;
+          };
+          reader.readAsDataURL(file);
+          e.target.value = '';
+        });
+
+        document.getElementById('slider-cutout-threshold').addEventListener('input', (e) => {
+          const val = Number(e.target.value);
+          document.getElementById('cutout-threshold-val').textContent = String(val);
+          renderImportedPhotoWithCutout(val);
+        });
+
+        document.getElementById('btn-cutout-done').addEventListener('click', () => {
+          document.getElementById('photo-cutout-bar').classList.add('hidden');
+          state.importedPhotoImg = null;
+        });
+
+        // Prepare Launch -> Open Calibration Modal
+        document.getElementById('btn-draw-launch').addEventListener('click', () => {
+          const trimmed = extractTrimmedPlaneCanvas();
+          if (!trimmed) {
+            showToast('先在画板上画一架飞机吧！');
+            return;
+          }
+          state.calRawCanvas = trimmed;
+          state.calRotation = 0;
+          state.calFlipX = false;
+          state.calSound = 'jet';
+          document.getElementById('input-plane-name').value =
+            CUTE_NAMES[Math.floor(Math.random() * CUTE_NAMES.length)];
+          updateSoundChoiceUI();
+          renderCalibrationPreview();
+          document.getElementById('modal-calibrate').classList.remove('hidden');
+        });
+
+        // Calibration Controls
+        document.getElementById('btn-cal-close').addEventListener('click', () => {
+          document.getElementById('modal-calibrate').classList.add('hidden');
+        });
+        document.getElementById('btn-cal-rot-left').addEventListener('click', () => {
+          state.calRotation = (state.calRotation - 45 + 360) % 360;
+          renderCalibrationPreview();
+        });
+        document.getElementById('btn-cal-rot-right').addEventListener('click', () => {
+          state.calRotation = (state.calRotation + 45) % 360;
+          renderCalibrationPreview();
+        });
+        document.getElementById('btn-cal-flip').addEventListener('click', () => {
+          state.calFlipX = !state.calFlipX;
+          renderCalibrationPreview();
+        });
+
+        function updateSoundChoiceUI() {
+          document.querySelectorAll('.btn-sound-choice').forEach(btn => {
+            const active = btn.dataset.sound === state.calSound;
+            btn.classList.toggle('border-sky-500', active);
+            btn.classList.toggle('bg-sky-50', active);
+            btn.classList.toggle('text-sky-700', active);
+            btn.classList.toggle('border-slate-200', !active);
+            btn.classList.toggle('bg-white', !active);
+            btn.classList.toggle('text-slate-600', !active);
+          });
+        }
+
+        document.querySelectorAll('.btn-sound-choice').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.calSound = btn.dataset.sound;
+            updateSoundChoiceUI();
+            playEngineSound(state.calSound);
+          });
+        });
+
+        // Confirm Launch!
+        document.getElementById('btn-confirm-launch').addEventListener('click', () => {
+          const nameInput = document.getElementById('input-plane-name').value.trim();
+          const finalName = nameInput || '我的小飞机';
+          const dataUrl = exportCalibratedDataUrl();
+          const newId = 'plane-' + Date.now();
+
+          state.hangar.push({
+            id: newId,
+            name: finalName,
+            dataUrl,
+            soundType: state.calSound,
+            trailColor: state.drawColor,
+            active: true,
+            createdAt: Date.now()
+          });
+          saveHangar();
+
+          // Clear draw canvas for next drawing
+          const rect = drawCanvas.getBoundingClientRect();
+          drawCtx.clearRect(0, 0, rect.width, rect.height);
+          state.undoStack = [];
+          document.getElementById('photo-cutout-bar').classList.add('hidden');
+          document.getElementById('modal-calibrate').classList.add('hidden');
+          document.getElementById('view-draw').classList.add('hidden');
+
+          syncFlyingPlanes(newId);
+          showToast(`🚀 「${finalName}」成功起飞！`);
+        });
+      }
+
+      // ============================================================
+      // 9. BOOTSTRAP
+      // ============================================================
+      window.addEventListener('resize', () => {
+        resizeSkyCanvas();
+        if (!document.getElementById('view-draw').classList.contains('hidden')) {
+          resizeDrawCanvas(true);
+        }
+      });
+
+      window.onload = function () {
+        if (window.lucide) window.lucide.createIcons();
+        resizeSkyCanvas();
+        initSkyEnvironment();
+        initDrawPalette();
+        loadHangar();
+        syncFlyingPlanes();
+        wireEvents();
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(updateAndDrawSky);
+      };
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,70 @@
+# 彩绘飞翔 / Sketch Flight —— 离线 / 本机验证镜像（单阶段，不构建前端）
+#
+# 适用场景（与 canonical Dockerfile 的分工）：
+#   * 本机（Windows + Docker Desktop 29.6.2）：Docker Hub 拉取 TLS 超时、npm 解包极慢，
+#     无法在容器内 npm ci；本变体直接复制**宿主机构建好的** web/dist + server/，
+#     Python 依赖用 deploy/wheels/ 里的 manylinux wheel **完全离线**安装。
+#   * 群晖 DS918+ 等无外网构建能力的环境：先在别处 `docker save` / 导出 dist 与 wheels，
+#     再在本机用本 Dockerfile 组镜像。
+# 生产长期使用请改用 canonical `deploy/Dockerfile`（阶段 2 与本文件逐行等价）。
+#
+# 用法（在仓库根执行）：
+#   docker build -f deploy/Dockerfile.prebuilt -t sketch-flight:local .
+#
+# 前置：
+#   1) web/dist 已由宿主机 `npm --prefix web run build` 生成（本仓库已就绪）
+#   2) deploy/wheels/*.whl 已下载（见 deploy/README.md「离线 wheels」；缺失时本文件回退联网 pip）
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    MALLOC_ARENA_MAX=2 \
+    SKETCH_ENV=production \
+    SKETCH_DATA_DIR=/app/data \
+    SKETCH_MEDIA_DIR=/app/data/media \
+    TZ=Asia/Shanghai
+
+WORKDIR /app
+
+# ============================================================================
+# 1) Python 依赖：优先用 deploy/wheels/ 离线安装；wheel 缺失时退回联网 pip
+# ============================================================================
+COPY server/requirements.txt /tmp/requirements.txt
+COPY deploy/wheels/ /wheels/
+RUN set -eux; \
+    if ls /wheels/*.whl >/dev/null 2>&1; then \
+      echo "[prebuilt] offline install: $(ls /wheels/*.whl | wc -l) wheels from /wheels"; \
+      python -m pip install --no-cache-dir --no-index --find-links=/wheels -r /tmp/requirements.txt; \
+    else \
+      echo "[prebuilt] deploy/wheels/*.whl missing -> fallback to online pip install"; \
+      python -m pip install --no-cache-dir -r /tmp/requirements.txt; \
+    fi; \
+    rm -rf /wheels /tmp/requirements.txt
+
+# ============================================================================
+# 2) 应用代码 + 已构建前端产物（不做 npm ci / npm run build）
+# ============================================================================
+COPY server/ ./server
+COPY web/dist ./web/dist
+
+# ============================================================================
+# 3) 非 root 运行（uid/gid 10001，与 docker-compose.yml 的 user 一致）
+# ============================================================================
+RUN groupadd --system --gid 10001 sketch \
+ && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin sketch \
+ && mkdir -p /app/data/media \
+ && chown -R 10001:10001 /app/data
+
+USER 10001:10001
+
+# uvicorn 工作目录必须是 /app/server（SKETCH_WEB_DIST 默认由 /app/web/dist 派生）
+WORKDIR /app/server
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)" || exit 1
+
+CMD ["python","-m","uvicorn","app.main:app","--host","0.0.0.0","--port","8000","--ws-max-size","65536","--limit-concurrency","64"]
