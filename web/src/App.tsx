@@ -6,6 +6,7 @@ import { ROUTES, useRoute } from './router'
 import type {
   AppBootState,
   DeviceRole,
+  LaunchEventPayload,
   LaunchPayload,
   LocalPlane,
   OutboxOp,
@@ -562,6 +563,38 @@ export default function App(): ReactElement {
           )
         }
 
+        // 4.5) v2 联机闭环：广播 launch 事件（/screen 1 秒内以对应风格入场）。
+        //      outbox rank 保证 upsert_plane → put_asset → post_event 顺序，
+        //      服务端广播前会用 DB 权威数据补全 sprite_url/audio_url 与风格字段。
+        const launchEvent: LaunchEventPayload = {
+          type: 'launch',
+          plane: {
+            id: plane.id,
+            name: plane.name,
+            // 客户端只知道本地 blob: URL；服务端广播前会按素材表补成 /media/...
+            spriteUrl: '',
+            trailColor: plane.trailColor,
+            soundKind: plane.soundKind,
+            audioUrl: undefined,
+            profileId: plane.profileId,
+            flightStyle: plane.flightStyle,
+            contrailColor: plane.contrailColor,
+          },
+          theme: settings.themeId,
+        }
+        await enqueue(
+          makeOutboxOp('post_event', plane, {
+            kind: 'post_event',
+            event: {
+              eventId: uuidv4(),
+              type: 'launch',
+              profileId: plane.profileId,
+              planeId: plane.id,
+              payload: launchEvent,
+            },
+          }),
+        )
+
         // 5) 视图态 + 引擎发射（直接从画布左下角起飞）
         const planeWithUrl: LocalPlane =
           spriteUrl === null ? plane : { ...plane, spriteUrl: spriteUrl }
@@ -580,6 +613,9 @@ export default function App(): ReactElement {
           audioUrl: null,
           profileId: plane.profileId,
           active: 1,
+          // v2：飞行风格与拉烟主色（LaunchFlow 校准阶段写入 LocalPlane）
+          flightStyle: plane.flightStyle,
+          contrailColor: plane.contrailColor,
         }
         engineRef.current?.launch(skyPlane)
 
@@ -597,7 +633,7 @@ export default function App(): ReactElement {
         setLaunching(false)
       }
     },
-    [activeProfile, syncEngine],
+    [activeProfile, settings.themeId, syncEngine],
   )
 
   // ==========================================================================
