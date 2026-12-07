@@ -8,8 +8,14 @@
  * 发射流水线（本组件负责，**不写 DB**——上层拿到 payload 后落库 / outbox / 广播）：
  *   1. `prepareSprite`：composeCalibration（旋转/翻转 + 裁透明边 + 长边 ≤512）→ buildSprite（PNG ≤128KB）
  *   2. 录音有效（非空且 ≤512KB）→ `soundKind='recorded'` + `audio=Blob`；否则用所选取合成音
- *   3. 组装 `LocalPlane`（id/clientId/rotation/flipH/trailColor/syncState='pending'…）
+ *   3. 组装 `LocalPlane`（id/clientId/rotation/flipH/trailColor/flightStyle/contrailColor/syncState='pending'…）
  *   4. `onLaunched(payload)`；`busy` 防重复点击；失败中文 toast 且**不关闭弹窗**。
+ *
+ * v2（文档 §4.1 / §4.2）：
+ *   - 打开流程 / `art` 变化时用 `extractDominantColor(art.canvas)` 自动提取画作主色，写入
+ *     `cal.contrailColor`（提取失败 / 全灰白黑由 lib/color.ts 回退 #38bdf8）；
+ *   - 校准弹窗里的 4 选 1 飞行风格与拉烟色微调都经 `onStateChange` 写回 `CalibrationState`，
+ *     发射时落进 `LocalPlane.flightStyle` / `LocalPlane.contrailColor`（`trailColor` 仍按主题）。
  *
  * 对上层的小提示：payload 额外附带 `spriteBlob` / `audioMime` / `source`（运行时字段，
  * TS 类型仍是契约的 `LaunchPayload`），落库时可直接复用，避免二次 PNG 重编码。
@@ -32,6 +38,7 @@ import {
   stopAll,
 } from '../lib/audio'
 import type { RecorderHandle } from '../lib/audio'
+import { CONTRAIL_FALLBACK_COLOR, extractDominantColor } from '../lib/color'
 import { newPlaneId } from '../lib/id'
 import {
   NAME_MAX_LENGTH,
@@ -88,6 +95,9 @@ function createInitialCalibration(): CalibrationState {
     recBlob: null,
     recMime: null,
     synth: 'jet',
+    // v2：飞行风格默认喷气机；拉烟色先留空，打开流程后由 art.canvas 自动提取覆盖
+    flightStyle: 'jet',
+    contrailColor: '',
     busy: false,
   }
 }
@@ -130,6 +140,8 @@ export function LaunchFlow({
   const [recordedMs, setRecordedMs] = useState(0)
   const [recPlaying, setRecPlaying] = useState(false)
   const [previewingSynth, setPreviewingSynth] = useState<SynthSoundKind | null>(null)
+  /** v2：自动提取到的画作主色（用户手动换色不改它，用于校准弹窗调色板首位与提取提示）。 */
+  const [autoContrailColor, setAutoContrailColor] = useState(CONTRAIL_FALLBACK_COLOR)
 
   const patchCal = useCallback((patch: Partial<CalibrationState>) => {
     setCal((prev) => ({ ...prev, ...patch }))
@@ -170,6 +182,22 @@ export function LaunchFlow({
     setRecPlaying(false)
     setPreviewingSynth(null)
   }, [open])
+
+  /* ---------------- v2：自动提取画作主色 → 拉烟色（文档 §4.2） ---------------- */
+  useEffect(() => {
+    if (!open || art === null) return
+    let color = CONTRAIL_FALLBACK_COLOR
+    try {
+      // 过滤灰/白/黑后按色相众数桶取主色；全灰白黑 / 空图内部自动回退 #38bdf8
+      color = extractDominantColor(art.canvas)
+    } catch {
+      // 画布不可读 / 环境不支持：仍用兜底色，不阻断发射流程
+      color = CONTRAIL_FALLBACK_COLOR
+    }
+    setAutoContrailColor(color)
+    // 只在「打开流程 / art 变化」时自动覆盖；用户点按微调后不会被再次冲掉
+    setCal((prev) => ({ ...prev, contrailColor: color }))
+  }, [open, art])
 
   /* ---------------- 关闭 / 卸载时收尾（停录音、停试听；已发射则保留引擎声） ---------------- */
   useEffect(() => {
@@ -414,6 +442,9 @@ export function LaunchFlow({
         name: finalName,
         trailColor: TRAIL_COLORS[currentTheme] ?? '#38bdf8',
         soundKind,
+        // v2：飞行风格与自动提取的拉烟主色（Level 2 数据层已加可选字段；老服务端缺省 jet / ''）
+        flightStyle: cal.flightStyle,
+        contrailColor: cal.contrailColor,
         isActive: true,
         isSample: false,
         createdAt: now,
@@ -448,7 +479,7 @@ export function LaunchFlow({
     } finally {
       launchingRef.current = false
     }
-  }, [art, cal.busy, cal.flipH, cal.name, cal.recBlob, cal.recMime, cal.rotation45, cal.synth, currentTheme, onLaunched, patchCal, profileId])
+  }, [art, cal.busy, cal.contrailColor, cal.flightStyle, cal.flipH, cal.name, cal.recBlob, cal.recMime, cal.rotation45, cal.synth, currentTheme, onLaunched, patchCal, profileId])
 
   /* ---------------- Escape 关闭（busy 时忽略） ---------------- */
   useEffect(() => {
@@ -532,6 +563,7 @@ export function LaunchFlow({
               onPrepared={() => undefined}
               onCancel={handleCancel}
               showConfirm={false}
+              extractedColor={autoContrailColor}
             />
             <div className="mt-4">
               <NameField
