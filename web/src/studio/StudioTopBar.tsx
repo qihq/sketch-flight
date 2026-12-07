@@ -16,8 +16,11 @@ import { BigButton, Brush, Camera, Rocket, Sparkles } from '../ui'
 
 export interface StudioTopBarProps {
   showGuide: boolean
+  /** 临摹模板选择条是否展开（v2 Step 1.4：chip 点开模板条）。 */
+  guidePanelOpen: boolean
   penOnly: boolean
-  onToggleGuide(): void
+  /** 点「临摹线」chip：打开 / 收起模板选择条（showGuide 的开关在模板条内）。 */
+  onOpenGuidePanel(): void
   onTogglePenOnly(): void
   onPhotoImport(file: File): void
   onPrepareLaunch(): void
@@ -59,8 +62,9 @@ function ToolChip({ active, onClick, ariaLabel, children }: ToolChipProps) {
 
 export function StudioTopBar({
   showGuide,
+  guidePanelOpen,
   penOnly,
-  onToggleGuide,
+  onOpenGuidePanel,
   onTogglePenOnly,
   onPhotoImport,
   onPrepareLaunch,
@@ -119,9 +123,9 @@ export function StudioTopBar({
         ].join(' ')}
       >
         <ToolChip
-          active={showGuide}
-          onClick={onToggleGuide}
-          ariaLabel={showGuide ? '临摹线，已开启' : '临摹线，已关闭'}
+          active={guidePanelOpen || showGuide}
+          onClick={onOpenGuidePanel}
+          ariaLabel={guidePanelOpen ? '收起临摹线模板选择' : '打开临摹线模板选择'}
         >
           <Sparkles size={18} />
           <span>临摹线</span>

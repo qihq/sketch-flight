@@ -19,6 +19,12 @@ export type Bit = 0 | 1
 /** 四套天空主题（顺序即切换顺序：day → sunset → aurora → night）。 */
 export type SkyThemeId = 'day' | 'sunset' | 'aurora' | 'night'
 
+/**
+ * 飞机飞行风格（v2 · 文档 §4.1）。
+ * 巡航 / 入场差异化表现：jet 默认平稳高速，prop 波浪，rocket 冲天，balloon 漂浮。
+ */
+export type FlightStyle = 'jet' | 'prop' | 'rocket' | 'balloon'
+
 /** 天空视图模式：巡航（自动飞）/ 驾驶（手指或键盘操控）。 */
 export type SkyMode = 'cruise' | 'pilot'
 
@@ -107,6 +113,10 @@ export interface Plane {
   /** 拉烟色 #RRGGBB */
   trailColor: string
   soundKind: SoundKind
+  /** v2：飞行风格（服务端 flight_style；老数据/缺省 = 'jet'） */
+  flightStyle: FlightStyle
+  /** v2：从画作自动提取的主色调 #RRGGBB（拉烟联动；空串 = 未提取，用 trailColor） */
+  contrailColor: string
   /** 服务端 active(0|1) 的布尔视图：true = 正在天空巡航 */
   isActive: boolean
   /** 示例飞机（仅本地示例为 true；服务端恒 false） */
@@ -174,6 +184,10 @@ export interface LaunchPlanePayload {
   soundKind: SoundKind
   audioUrl?: string
   profileId: string
+  /** v2：WS 广播透传的飞行风格（老服务端/老事件缺省 = 'jet'） */
+  flightStyle?: FlightStyle
+  /** v2：WS 广播透传的拉烟主色（缺省 = ''，前端回退 trailColor） */
+  contrailColor?: string
 }
 
 export interface LaunchEventPayload {
@@ -347,6 +361,10 @@ export interface PlaneCreateInput {
   name: string
   trailColor: string
   soundKind: SoundKind
+  /** v2：飞行风格；缺省服务端按 'jet' 落库 */
+  flightStyle?: FlightStyle
+  /** v2：拉烟主色 #RRGGBB；缺省 ''（未提取） */
+  contrailColor?: string
   /** 缺省 true（wire: active=1） */
   isActive?: boolean
   createdAt: string
@@ -357,6 +375,10 @@ export interface PlanePatch {
   name?: string
   trailColor?: string
   soundKind?: SoundKind
+  /** v2：飞行风格 */
+  flightStyle?: FlightStyle
+  /** v2：拉烟主色 #RRGGBB（空串 = 未提取） */
+  contrailColor?: string
   /** wire: active=0|1 */
   isActive?: boolean
   /** LWW 客户端时间，服务端钳制 now±5min */
@@ -426,7 +448,23 @@ export interface SyncSnapshot {
 // 画室 / 校准 / 发射（UI 状态，不落服务端）
 // ============================================================================
 
-export type StudioTool = 'pen' | 'eraser'
+/** 画室工具：画笔 / 橡皮 / 油漆桶 / 贴纸（v2 新增 fill §2.3、stamp §2.4）。 */
+export type StudioTool = 'pen' | 'eraser' | 'fill' | 'stamp'
+
+/** 儿童笔刷种类（v2 · 文档 §2.2）：蜡笔 / 马克笔 / 彩虹笔 / 星尘笔。 */
+export type BrushKind = 'crayon' | 'marker' | 'rainbow' | 'sparkle'
+
+/**
+ * 临摹线稿模板（v2 · 文档 §2.5）。
+ * 'blank' = 空白纸（不画线稿）；其余 5 套为内置 SVG 虚线卡通线稿。
+ */
+export type GuideTemplateId = 'blank' | 'jet' | 'biplane' | 'rocket' | 'helicopter' | 'balloon'
+
+/** 去底修补笔（v2 · 文档 模块二）：erase = 擦除笔，restore = 从原始裁剪图还原。 */
+export type PhotoBrushTool = 'erase' | 'restore'
+
+/** 去底修补笔画刷大小（CSS px 直径，3 档；文档 模块二「小 / 中 / 大」）。 */
+export type PhotoBrushSize = 10 | 24 | 48
 
 export interface StudioState {
   open: boolean
@@ -434,10 +472,18 @@ export interface StudioState {
   color: string
   brushSize: BrushSize
   tool: StudioTool
+  /** v2：画笔种类（`tool === 'pen'` 时生效；橡皮 / 油漆桶忽略本字段） */
+  brushKind: BrushKind
   penOnly: boolean
   showGuide: boolean
+  /** v2：当前临摹线稿模板（默认 'jet'，空白 = 不画线稿；文档 §2.5） */
+  guideTemplate: GuideTemplateId
+  /** v2：临摹线稿不透明度（0 / 0.25 / 0.5 三档；0 等同看不见） */
+  guideOpacity: number
   /** 当前可撤销步数（上限 20） */
   undoDepth: number
+  /** v2：当前可重做步数（与 undoDepth 对称，上限 20） */
+  redoDepth: number
   /** adjust = 去底微调条可见 */
   photoMode: 'off' | 'adjust'
   /** 15..95，默认 42 */
@@ -456,6 +502,10 @@ export interface CalibrationState {
   recBlob: Blob | null
   recMime: string | null
   synth: SynthSoundKind
+  /** v2：飞行风格（默认 jet） */
+  flightStyle: FlightStyle
+  /** v2：自动提取的拉烟主色 #RRGGBB（空串 = 未提取，回退主题色） */
+  contrailColor: string
   busy: boolean
 }
 

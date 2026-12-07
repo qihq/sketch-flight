@@ -549,6 +549,129 @@ export function cutoutCanvas(
 }
 
 /* ========================================================================== */
+/* B.10.8 去底观感增强（v2 · 文档 模块二：色彩提亮 + 1px 柔边）               */
+/* ========================================================================== */
+
+/** 自动提亮参数（默认值 = 文档 模块二：饱和度 +15%、对比度 +10%）。 */
+export interface BrightenOptions {
+  /** 饱和度增益（0.15 = +15%）。 */
+  saturation?: number
+  /** 对比度增益（0.10 = +10%）。 */
+  contrast?: number
+}
+
+/**
+ * 自动提亮色彩：只处理**非透明像素**（alpha = 0 原样跳过，避免透明区颜色外溢）。
+ *
+ * 算法（每像素，顺序 = 先饱和后对比，围绕中灰 128 拉伸）：
+ *   luma = 0.299R + 0.587G + 0.114B
+ *   C1   = luma + (C - luma) × (1 + saturation)
+ *   C2   = (C1 - 128) × (1 + contrast) + 128
+ * 纯函数：输入 canvas 不被修改，返回同尺寸新 canvas（alpha 不变）。
+ */
+export function brightenCutout(
+  source: HTMLCanvasElement,
+  options: BrightenOptions = {},
+): HTMLCanvasElement {
+  const w = Math.max(1, source.width)
+  const h = Math.max(1, source.height)
+  const saturation = Number.isFinite(options.saturation) ? (options.saturation as number) : 0.15
+  const contrast = Number.isFinite(options.contrast) ? (options.contrast as number) : 0.1
+  const satFactor = 1 + saturation
+  const contrastFactor = 1 + contrast
+
+  const out = createCanvas(w, h)
+  const outCtx = get2d(out, { willReadFrequently: true })
+  outCtx.drawImage(source, 0, 0)
+  const image = outCtx.getImageData(0, 0, w, h)
+  const data = image.data
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] === 0) continue // 透明像素跳过：保持完全透明，不产生彩色噪点
+    const r = data[i]
+    const g = data[i + 1]
+    const b = data[i + 2]
+    const luma = 0.299 * r + 0.587 * g + 0.114 * b
+    data[i] = clamp255((luma + (r - luma) * satFactor - 128) * contrastFactor + 128)
+    data[i + 1] = clamp255((luma + (g - luma) * satFactor - 128) * contrastFactor + 128)
+    data[i + 2] = clamp255((luma + (b - luma) * satFactor - 128) * contrastFactor + 128)
+  }
+  outCtx.putImageData(image, 0, 0)
+  return out
+}
+
+/** 柔边参数（默认 0.35：轻度，不把主体磨掉一圈）。 */
+export interface SoftenEdgeOptions {
+  /** 邻域 alpha 的混合权重 0..1；0 = 不变，1 = 完全取邻域均值。 */
+  strength?: number
+}
+
+/**
+ * 透明 / 不透明交界处的 1px 轻度 alpha 柔化（避免锯齿白边，且不过度膨胀）。
+ *
+ * 做法：以原始 alpha 做一次 3×3 均值，只在「像素自身或邻域含透明」时按
+ * `a' = a × (1 - strength) + avg × strength` 混合，并且：
+ * - 完全透明像素永远保持 0（不向外扩张轮廓）；
+ * - 任何原本 a > 0 的像素至少保留 1（不把细线/单像素边缘磨没）；
+ * - 图像最外一圈像素保持原 alpha，避免整张图边框被无谓柔化。
+ * 纯函数：输入 canvas 不被修改，返回同尺寸新 canvas（只改 alpha，颜色不变）。
+ */
+export function softenEdgeAlpha(
+  source: HTMLCanvasElement,
+  options: SoftenEdgeOptions = {},
+): HTMLCanvasElement {
+  const w = Math.max(1, source.width)
+  const h = Math.max(1, source.height)
+  const strength = Math.min(
+    1,
+    Math.max(0, Number.isFinite(options.strength) ? (options.strength as number) : 0.35),
+  )
+  const out = createCanvas(w, h)
+  const outCtx = get2d(out, { willReadFrequently: true })
+  outCtx.drawImage(source, 0, 0)
+  const image = outCtx.getImageData(0, 0, w, h)
+  const data = image.data
+  const total = w * h
+  // 先存一份原始 alpha：邻域统计必须用「源」值，不能边改边读
+  const alphas = new Float32Array(total)
+  for (let p = 0; p < total; p += 1) alphas[p] = data[p * 4 + 3]
+
+  for (let y = 1; y < h - 1; y += 1) {
+    const row = y * w
+    for (let x = 1; x < w - 1; x += 1) {
+      const p = row + x
+      const a = alphas[p]
+      if (a <= 0) continue // 透明像素不扩张
+      // 3×3 邻域（内部像素无需边界钳制，外圈像素保持原 alpha 不动）
+      let sum = alphas[p - w - 1] + alphas[p - w] + alphas[p - w + 1]
+      sum += alphas[p - 1] + a + alphas[p + 1]
+      sum += alphas[p + w - 1] + alphas[p + w] + alphas[p + w + 1]
+      const hasTransparentNeighbor =
+        alphas[p - w - 1] === 0 ||
+        alphas[p - w] === 0 ||
+        alphas[p - w + 1] === 0 ||
+        alphas[p - 1] === 0 ||
+        alphas[p + 1] === 0 ||
+        alphas[p + w - 1] === 0 ||
+        alphas[p + w] === 0 ||
+        alphas[p + w + 1] === 0
+      // 内部纯不透明像素（自身 255 且邻域无透明）：保持不变，保护大块实心区域
+      if (a >= 255 && !hasTransparentNeighbor) continue
+      if (a < 255 && !hasTransparentNeighbor) continue // 羽化带内部本身就是平滑的
+      const average = sum / 9
+      const blended = a * (1 - strength) + average * strength
+      data[p * 4 + 3] = Math.max(1, Math.round(blended))
+    }
+  }
+  outCtx.putImageData(image, 0, 0)
+  return out
+}
+
+/** 0..255 取整夹取（提亮用，避免 Uint8ClampedArray 隐式舍入带来的平台差异）。 */
+function clamp255(value: number): number {
+  return Math.min(255, Math.max(0, Math.round(value)))
+}
+
+/* ========================================================================== */
 /* B.10.6 旋转 / 镜像 / 校准合成                                              */
 /* ========================================================================== */
 

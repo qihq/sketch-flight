@@ -11,22 +11,37 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BigButton, CRAYON_COLORS, Modal, pushToast } from '../ui'
-import type { DraftStroke, StudioState } from '../types'
+import type {
+  BrushKind,
+  DraftStroke,
+  GuideTemplateId,
+  PhotoBrushSize,
+  PhotoBrushTool,
+  StudioState,
+  StudioTool,
+} from '../types'
 import {
   CUTOUT_THRESHOLD_DEFAULT,
   PHOTO_CUTOUT_MAX_EDGE,
   PHOTO_PREVIEW_MAX_EDGE,
   SPRITE_MAX_EDGE,
+  brightenCutout,
   buildSprite,
   cutoutCanvas,
   downscaleToMax,
   loadImageFile,
+  softenEdgeAlpha,
 } from '../lib/image'
 import { DrawingBoard } from './DrawingBoard'
-import type { DrawingBoardHandle } from './DrawingBoard'
+import type { DrawingBoardHandle, StampUiState } from './DrawingBoard'
 import { StudioTopBar } from './StudioTopBar'
 import { ToolDock } from './ToolDock'
-import { CutoutPanel } from './CutoutPanel'
+import { CutoutPanel, PhotoBrushBar } from './CutoutPanel'
+import { GuideTemplateBar } from './GuideTemplateBar'
+import { StickerPicker } from './StickerPicker'
+import { StampPanel } from './StampPanel'
+import { getGuideTemplate } from './guideTemplates'
+import { getSticker, type StickerId } from './stickers'
 
 /* ========================================================================== */
 /* 契约 props                                                                 */
@@ -130,9 +145,15 @@ export function StudioOverlay({
     color: CRAYON_COLORS[0] ?? '#ef4444',
     brushSize: 14,
     tool: 'pen',
+    // v2：默认蜡笔；redoDepth 与 undoDepth 对称（混合快照栈）
+    brushKind: 'crayon',
     penOnly: false,
     showGuide: false,
+    // v2 Step 1.4：默认喷气机线稿 + 25% 不透明度（与 v1 单一临摹线视觉连续）
+    guideTemplate: 'jet',
+    guideOpacity: 0.25,
     undoDepth: 0,
+    redoDepth: 0,
     photoMode: 'off',
     cutoutThreshold: CUTOUT_THRESHOLD_DEFAULT,
     busy: false,
@@ -140,16 +161,39 @@ export function StudioOverlay({
   const [confirmClear, setConfirmClear] = useState(false)
   const [cutoutFailed, setCutoutFailed] = useState(false)
   const [recalcing, setRecalcing] = useState(false)
+  /** 临摹模板选择条是否展开（不写入 StudioState：纯瞬时 UI）。 */
+  const [guidePanelOpen, setGuidePanelOpen] = useState(false)
+  /** 正在调整的贴纸（null = 选择条 / 普通绘画）。 */
+  const [stamp, setStamp] = useState<StampUiState | null>(null)
+  /** 自动提亮色彩（默认开，v2 模块二）。 */
+  const [brighten, setBrighten] = useState(true)
+  /** 去底修补笔与画刷大小（独立于绘画工具）。 */
+  const [photoTool, setPhotoTool] = useState<PhotoBrushTool | null>(null)
+  const [photoBrush, setPhotoBrush] = useState<PhotoBrushSize>(24)
+  /** 去底修补独立撤销深度（与绘画 undoDepth 互不影响）。 */
+  const [photoUndoDepth, setPhotoUndoDepth] = useState(0)
 
   const boardRef = useRef<DrawingBoardHandle | null>(null)
   const stageRef = useRef<HTMLDivElement | null>(null)
   const photoFullRef = useRef<HTMLCanvasElement | null>(null)
   const photoPreviewRef = useRef<HTMLCanvasElement | null>(null)
+  /** 最近一次「去底 + 提亮 + 柔边」结果（commitPhotoEdit 异常时的兜底）。 */
+  const lastCutoutRef = useRef<HTMLCanvasElement | null>(null)
+  /** 最近一次去底是否触发守卫 fallback（决定完成时的 toast 文案）。 */
+  const lastCutoutFallbackRef = useRef(false)
   const photoUsedRef = useRef(false)
   const recalcTimerRef = useRef<number | null>(null)
   const saveTimerRef = useRef<number | null>(null)
   const canvasReadyRef = useRef(false)
   const prevProfileRef = useRef(profileId)
+
+  // 事件回调 / 定时器里要读最新值，避免闭包过期
+  const brightenRef = useRef(brighten)
+  brightenRef.current = brighten
+  const photoToolRef = useRef(photoTool)
+  photoToolRef.current = photoTool
+  const photoBrushRef = useRef(photoBrush)
+  photoBrushRef.current = photoBrush
 
   const onSaveDraftRef = useRef(onSaveDraft)
   onSaveDraftRef.current = onSaveDraft
@@ -164,15 +208,22 @@ export function StudioOverlay({
     setState((prev) => (prev.open === open ? prev : { ...prev, open }))
   }, [open])
 
-  // 切换档案 = 换一张草稿纸（草稿恢复交给 T10）
+  // 切换档案 = 换一张草稿纸（清空内容并重置撤销历史，互不串档）
   useEffect(() => {
     if (prevProfileRef.current === profileId) return
     prevProfileRef.current = profileId
-    boardRef.current?.clear()
+    boardRef.current?.resetDocument()
+    boardRef.current?.cancelStamp()
+    boardRef.current?.cancelPhotoEdit()
     photoFullRef.current = null
     photoPreviewRef.current = null
+    lastCutoutRef.current = null
+    lastCutoutFallbackRef.current = false
     photoUsedRef.current = false
     setCutoutFailed(false)
+    setStamp(null)
+    setPhotoTool(null)
+    setPhotoUndoDepth(0)
     setState((prev) => ({ ...prev, photoMode: 'off' }))
   }, [profileId])
 
@@ -215,8 +266,8 @@ export function StudioOverlay({
   }, [])
 
   const handleHistoryChange = useCallback(
-    (depth: number) => {
-      patch({ undoDepth: depth })
+    (undoDepth: number, redoDepth: number) => {
+      patch({ undoDepth, redoDepth })
     },
     [patch],
   )
@@ -235,11 +286,49 @@ export function StudioOverlay({
 
   /* ---------------------------- 顶栏开关 ---------------------------- */
 
-  const handleToggleGuide = (): void => {
+  /* ---------------------------- 临摹线稿模板（v2 Step 1.4） ---------------------------- */
+
+  /** 顶栏「临摹线」chip：展开 / 收起模板选择条；首次展开时顺带打开临摹层。 */
+  const handleGuideChip = useCallback(() => {
+    if (guidePanelOpen) {
+      setGuidePanelOpen(false)
+      return
+    }
+    setGuidePanelOpen(true)
+    if (!state.showGuide) {
+      patch({ showGuide: true })
+      pushToast('临摹线已打开，选一套线稿照着画吧！', 'info')
+    }
+  }, [guidePanelOpen, patch, state.showGuide])
+
+  const handleToggleGuideVisible = useCallback(() => {
     const next = !state.showGuide
     patch({ showGuide: next })
     pushToast(next ? '临摹线已打开，照着虚线画一架吧！' : '临摹线已关闭', 'info')
-  }
+  }, [patch, state.showGuide])
+
+  const handleGuideTemplate = useCallback(
+    (templateId: GuideTemplateId) => {
+      // 选非空白模板自动打开临摹层；选空白保持当前开关（空白本身不画线）
+      patch({
+        guideTemplate: templateId,
+        showGuide: templateId === 'blank' ? state.showGuide : true,
+      })
+      const template = getGuideTemplate(templateId)
+      pushToast(
+        templateId === 'blank' ? '空白画纸，自由发挥吧！' : `换成「${template.label}」线稿啦`,
+        'info',
+      )
+    },
+    [patch, state.showGuide],
+  )
+
+  const handleGuideOpacity = useCallback(
+    (value: number) => {
+      patch({ guideOpacity: value })
+    },
+    [patch],
+  )
 
   const handleTogglePenOnly = (): void => {
     const next = !state.penOnly
@@ -250,12 +339,14 @@ export function StudioOverlay({
     )
   }
 
-  const handleColor = useCallback(
-    (color: string) => {
-      patch({ color, tool: 'pen' })
-    },
-    [patch],
-  )
+  const handleColor = useCallback((color: string) => {
+    // 橡皮状态下选颜色 → 自动切回画笔（原行为）；油漆桶 / 贴纸状态下选颜色 → 保留当前工具
+    setState((prev) => ({
+      ...prev,
+      color,
+      tool: prev.tool === 'eraser' ? 'pen' : prev.tool,
+    }))
+  }, [])
 
   const handleSize = useCallback(
     (size: 6 | 14 | 26) => {
@@ -265,35 +356,147 @@ export function StudioOverlay({
   )
 
   const handleTool = useCallback(
-    (tool: StudioState['tool']) => {
+    (tool: StudioTool) => {
+      // 离开贴纸工具 = 放弃未盖章的贴纸（避免预览层残留）
+      if (tool !== 'stamp') boardRef.current?.cancelStamp()
       patch({ tool })
     },
     [patch],
   )
 
+  const handleBrush = useCallback(
+    (kind: BrushKind) => {
+      // 选笔刷 = 切回画笔工具（从橡皮 / 油漆桶 / 贴纸回来）
+      boardRef.current?.cancelStamp()
+      patch({ brushKind: kind, tool: 'pen' })
+    },
+    [patch],
+  )
+
   const handleUndo = useCallback(() => {
+    if (state.photoMode === 'adjust') {
+      pushToast('先完成去底，再撤销绘画哦', 'info')
+      return
+    }
     boardRef.current?.undo()
-  }, [])
+  }, [state.photoMode])
+
+  const handleRedo = useCallback(() => {
+    if (state.photoMode === 'adjust') {
+      pushToast('先完成去底，再重做哦', 'info')
+      return
+    }
+    boardRef.current?.redo()
+  }, [state.photoMode])
 
   const handleClear = useCallback(() => {
+    if (state.photoMode === 'adjust') {
+      pushToast('先去底完成，再清空画纸哦', 'info')
+      return
+    }
     setConfirmClear(true)
-  }, [])
+  }, [state.photoMode])
 
   const handleConfirmClear = useCallback(() => {
     boardRef.current?.clear()
     setConfirmClear(false)
-    patch({ undoDepth: 0 })
-    pushToast('画纸已经清空，重新画一架吧', 'info')
+    // v2：清空本身进快照栈（可撤销），撤销/重做深度由 onHistoryChange 上报
+    pushToast('画纸已经清空，可以用「撤销」找回来', 'info')
+  }, [])
+
+  /* ---------------------------- 贴纸 / 印章（v2 Step 1.4） ---------------------------- */
+
+  const handleStampChange = useCallback((next: StampUiState | null) => {
+    setStamp(next)
+  }, [])
+
+  const handlePhotoEditChange = useCallback((depth: number) => {
+    setPhotoUndoDepth(depth)
+  }, [])
+
+  const handleStickerTool = useCallback(() => {
+    patch({ tool: 'stamp' })
   }, [patch])
 
-  /* ---------------------------- 白纸去底 ---------------------------- */
+  const handlePickSticker = useCallback((stickerId: StickerId) => {
+    const started = boardRef.current?.beginStamp(stickerId) ?? false
+    if (!started) {
+      pushToast('先在画纸上准备一下，再贴贴纸吧', 'info')
+      return
+    }
+    pushToast(`选好「${getSticker(stickerId).label}」啦，拖动摆位置吧！`, 'info')
+  }, [])
 
-  /** 在预览分辨率上重算去底并回填画板预览；返回是否触发 fallback。 */
+  const handleStampScale = useCallback((scale: number) => {
+    setStamp((prev) => (prev ? { ...prev, scale } : prev))
+    boardRef.current?.setStampTransform({ scale })
+  }, [])
+
+  const handleStampRotation = useCallback((rotation: number) => {
+    setStamp((prev) => (prev ? { ...prev, rotation } : prev))
+    boardRef.current?.setStampTransform({ rotation })
+  }, [])
+
+  const handleConfirmStamp = useCallback(() => {
+    if (boardRef.current?.commitStamp()) pushToast('贴纸盖好啦！', 'success')
+  }, [])
+
+  const handleCancelStamp = useCallback(() => {
+    boardRef.current?.cancelStamp()
+    pushToast('贴纸取消啦', 'info')
+  }, [])
+
+  /* ---------------------------- 准备起飞 / 导出 ---------------------------- */
+
+  /** 取 Layer0+Layer1 → 裁边 → ≤512 PNG → 交给校准流程。 */
+  const exportArt = useCallback(async (): Promise<boolean> => {
+    const board = boardRef.current
+    const canvas = board?.getCanvas() ?? null
+    if (!board || !canvas || !board.hasInk()) {
+      pushToast('先画几笔，或者拍张照片吧', 'info')
+      return false
+    }
+    patch({ busy: true })
+    try {
+      const sprite = await buildSprite(canvas, { maxEdge: SPRITE_MAX_EDGE })
+      onRequestLaunch({
+        canvas: sprite.canvas,
+        spriteBlob: sprite.blob,
+        source: photoUsedRef.current ? 'photo' : 'draw',
+      })
+      return true
+    } catch (error) {
+      const code = error instanceof Error ? error.message : ''
+      if (code === 'EMPTY_CANVAS') pushToast('画布还是空的，先画几笔吧', 'info')
+      else if (code === 'SPRITE_TOO_LARGE') pushToast('图片太复杂，再画简单一点试试', 'error')
+      else pushToast('导出失败，再试一次吧', 'error')
+      return false
+    } finally {
+      patch({ busy: false })
+    }
+  }, [onRequestLaunch, patch])
+
+  /* ---------------------------- 白纸去底 + 修补 ---------------------------- */
+
+  /**
+   * 重算去底并进入修补子模式；返回是否触发 fallback 守卫。
+   *
+   * 观感增强只做一次：cutout →（可选）brightenCutout → softenEdgeAlpha；
+   * 之后所有修补都作用在这份工作副本上（还原笔的数据源也已按同一提亮预处理过），
+   * 因此不会出现「每调一次滑杆就再增强一遍」的累积。
+   */
   const recomputePreview = useCallback((threshold: number): boolean => {
     const preview = photoPreviewRef.current
     if (!preview) return true
     const result = cutoutCanvas(preview, threshold)
-    boardRef.current?.setPhotoPreview(result.canvas)
+    const brightened = brightenRef.current ? brightenCutout(result.canvas) : result.canvas
+    const processed = softenEdgeAlpha(brightened)
+    lastCutoutRef.current = processed
+    lastCutoutFallbackRef.current = result.fallback
+    const restoreSource = brightenRef.current ? brightenCutout(preview) : preview
+    const board = boardRef.current
+    board?.beginPhotoEdit(processed, restoreSource)
+    board?.setPhotoEditTool(photoToolRef.current, photoBrushRef.current)
     return result.fallback
   }, [])
 
@@ -312,9 +515,43 @@ export function StudioOverlay({
     [patch, recomputePreview],
   )
 
+  const handleToggleBrighten = useCallback(() => {
+    const next = !brightenRef.current
+    brightenRef.current = next
+    setBrighten(next)
+    if (photoPreviewRef.current) {
+      // 重新生成工作副本（修补会被重置，这是「避免反复增强累积」的代价）
+      setRecalcing(true)
+      const failed = recomputePreview(state.cutoutThreshold)
+      setCutoutFailed(failed)
+      setRecalcing(false)
+      pushToast(
+        next ? '已自动提亮色彩，修补已重置' : '已关闭自动提亮，按原始去底结果',
+        'info',
+      )
+    }
+  }, [recomputePreview, state.cutoutThreshold])
+
+  const handlePhotoTool = useCallback((tool: PhotoBrushTool | null) => {
+    setPhotoTool(tool)
+    photoToolRef.current = tool
+    boardRef.current?.setPhotoEditTool(tool, photoBrushRef.current)
+  }, [])
+
+  const handlePhotoBrushSize = useCallback((size: PhotoBrushSize) => {
+    setPhotoBrush(size)
+    photoBrushRef.current = size
+    boardRef.current?.setPhotoEditTool(photoToolRef.current, size)
+  }, [])
+
+  const handlePhotoUndo = useCallback(() => {
+    boardRef.current?.undoPhotoEdit()
+  }, [])
+
   const handlePhotoImport = useCallback(
     async (file: File) => {
       if (state.busy) return
+      boardRef.current?.cancelStamp()
       patch({ busy: true })
       try {
         const full = await loadImageFile(file, { maxEdge: PHOTO_CUTOUT_MAX_EDGE })
@@ -322,6 +559,9 @@ export function StudioOverlay({
         photoFullRef.current = full
         photoPreviewRef.current = preview
         photoUsedRef.current = true
+        setPhotoTool(null)
+        photoToolRef.current = null
+        setPhotoUndoDepth(0)
         const failed = recomputePreview(state.cutoutThreshold)
         setCutoutFailed(failed)
         setRecalcing(false)
@@ -329,7 +569,7 @@ export function StudioOverlay({
         pushToast(
           failed
             ? '没找到白纸背景，可以继续手画，也可以换一张照片'
-            : '已自动去除白纸背景，可用滑块微调！',
+            : '已自动去除白纸背景，可用滑块和修补笔微调！',
           failed ? 'warn' : 'success',
         )
       } catch {
@@ -345,36 +585,76 @@ export function StudioOverlay({
       window.clearTimeout(recalcTimerRef.current)
       recalcTimerRef.current = null
     }
+    boardRef.current?.cancelPhotoEdit()
     photoFullRef.current = null
     photoPreviewRef.current = null
+    lastCutoutRef.current = null
+    lastCutoutFallbackRef.current = false
     photoUsedRef.current = false
     setCutoutFailed(false)
     setRecalcing(false)
+    setPhotoTool(null)
+    setPhotoUndoDepth(0)
     boardRef.current?.setPhotoPreview(null)
     patch({ photoMode: 'off' })
   }, [patch])
 
   const handleConfirmCutout = useCallback(() => {
-    const full = photoFullRef.current
-    if (!full) {
+    const board = boardRef.current
+    // 用「修补后的预览结果」（≤1024 长边）作为 Layer0 底图；
+    // 不再在 1400 全图上重跑 cutout，否则会冲掉擦除 / 还原的修补。
+    const canvas = board?.commitPhotoEdit() ?? lastCutoutRef.current
+    if (!canvas) {
       handleCancelCutout()
       return
     }
-    patch({ busy: true })
-    // 在「完成」时用高清源图重算一次（预览 1024 → 最终 ≤1400 更细腻）
-    const result = cutoutCanvas(full, state.cutoutThreshold)
-    setCutoutFailed(result.fallback)
-    boardRef.current?.applyPhoto(result.canvas)
+    board?.applyPhoto(canvas)
     photoFullRef.current = null
     photoPreviewRef.current = null
+    lastCutoutRef.current = null
     if (recalcTimerRef.current !== null) {
       window.clearTimeout(recalcTimerRef.current)
       recalcTimerRef.current = null
     }
     setRecalcing(false)
+    setPhotoTool(null)
+    setPhotoUndoDepth(0)
     patch({ photoMode: 'off', busy: false })
-    pushToast(result.fallback ? '没有抠掉背景，可以直接继续画哦' : '去底完成，可以继续补画啦！', result.fallback ? 'warn' : 'success')
-  }, [handleCancelCutout, patch, state.cutoutThreshold])
+    const fallback = lastCutoutFallbackRef.current
+    pushToast(
+      fallback ? '没有抠掉背景，可以直接继续画哦' : '去底完成，可以继续补画啦！',
+      fallback ? 'warn' : 'success',
+    )
+  }, [handleCancelCutout, patch])
+
+  /** 兜底：不去底，直接用原始裁剪图（同样应用提亮开关）→ 立即进发射流程。 */
+  const handleFallbackDirectFly = useCallback(() => {
+    if (state.busy) return
+    const board = boardRef.current
+    const full = photoFullRef.current ?? photoPreviewRef.current
+    if (!board || !full) {
+      handleCancelCutout()
+      return
+    }
+    const source = brightenRef.current ? brightenCutout(full) : full
+    board.cancelPhotoEdit()
+    board.applyPhoto(source)
+    photoUsedRef.current = true
+    photoFullRef.current = null
+    photoPreviewRef.current = null
+    lastCutoutRef.current = null
+    if (recalcTimerRef.current !== null) {
+      window.clearTimeout(recalcTimerRef.current)
+      recalcTimerRef.current = null
+    }
+    setCutoutFailed(false)
+    setRecalcing(false)
+    setPhotoTool(null)
+    setPhotoUndoDepth(0)
+    patch({ photoMode: 'off', busy: false })
+    pushToast('没去底也没关系，直接用原图去校准啦！', 'success')
+    void exportArt()
+  }, [exportArt, handleCancelCutout, patch, state.busy])
 
   const handleRetryCutout = useCallback(() => {
     // C-81「重试」：以当前阈值为中心做一次小范围试探，成功即同步滑杆数值
@@ -392,37 +672,18 @@ export function StudioOverlay({
     pushToast('这张照片还是抠不出来，换一张试试', 'warn')
   }, [patch, recomputePreview, state.cutoutThreshold])
 
-  /* ---------------------------- 准备起飞 ---------------------------- */
-
-  const handlePrepareLaunch = useCallback(async () => {
+  const handlePrepareLaunch = useCallback(() => {
     if (state.busy) return
     if (state.photoMode === 'adjust') {
       pushToast('先点「完成去底」再起飞哦', 'info')
       return
     }
-    const board = boardRef.current
-    const canvas = board?.getCanvas() ?? null
-    if (!board || !canvas || !board.hasInk()) {
-      pushToast('先画几笔，或者拍张照片吧', 'info')
+    if (boardRef.current?.isStamping()) {
+      pushToast('先把贴纸盖章确认或取消哦', 'info')
       return
     }
-    patch({ busy: true })
-    try {
-      const sprite = await buildSprite(canvas, { maxEdge: SPRITE_MAX_EDGE })
-      onRequestLaunch({
-        canvas: sprite.canvas,
-        spriteBlob: sprite.blob,
-        source: photoUsedRef.current ? 'photo' : 'draw',
-      })
-    } catch (error) {
-      const code = error instanceof Error ? error.message : ''
-      if (code === 'EMPTY_CANVAS') pushToast('画布还是空的，先画几笔吧', 'info')
-      else if (code === 'SPRITE_TOO_LARGE') pushToast('图片太复杂，再画简单一点试试', 'error')
-      else pushToast('导出失败，再试一次吧', 'error')
-    } finally {
-      patch({ busy: false })
-    }
-  }, [onRequestLaunch, patch, state.busy, state.photoMode])
+    void exportArt()
+  }, [exportArt, state.busy, state.photoMode])
 
   /* ---------------------------- 结构 ---------------------------- */
 
@@ -437,18 +698,29 @@ export function StudioOverlay({
     >
       <StudioTopBar
         showGuide={state.showGuide}
+        guidePanelOpen={guidePanelOpen}
         penOnly={state.penOnly}
-        onToggleGuide={handleToggleGuide}
+        onOpenGuidePanel={handleGuideChip}
         onTogglePenOnly={handleTogglePenOnly}
         onPhotoImport={(file) => {
           void handlePhotoImport(file)
         }}
-        onPrepareLaunch={() => {
-          void handlePrepareLaunch()
-        }}
+        onPrepareLaunch={handlePrepareLaunch}
         busy={state.busy}
         onBack={handleClose}
       />
+
+      {guidePanelOpen ? (
+        <GuideTemplateBar
+          template={state.guideTemplate}
+          opacity={state.guideOpacity}
+          visible={state.showGuide}
+          onTemplate={handleGuideTemplate}
+          onOpacity={handleGuideOpacity}
+          onToggleVisible={handleToggleGuideVisible}
+          onClose={() => setGuidePanelOpen(false)}
+        />
+      ) : null}
 
       <div
         ref={stageRef}
@@ -461,19 +733,22 @@ export function StudioOverlay({
             onConfirm={handleConfirmCutout}
             onCancel={handleCancelCutout}
             recalcing={recalcing}
+            brighten={brighten}
+            onToggleBrighten={handleToggleBrighten}
+            onFallbackDirectFly={handleFallbackDirectFly}
           />
         ) : null}
 
         {state.photoMode === 'adjust' && cutoutFailed ? (
           <div
             role="status"
-            className="glass-pill absolute left-1/2 top-[92px] z-30 flex -translate-x-1/2 items-center gap-2 border border-[color:var(--danger-line)] bg-[color:var(--danger-bg)] px-3 py-1.5 text-[14px] font-medium text-[color:var(--danger-fg)] max-md:top-[152px]"
+            className="glass-pill absolute left-1/2 top-[150px] z-30 flex -translate-x-1/2 items-center gap-2 border border-[color:var(--danger-line)] bg-[color:var(--danger-bg)] px-3 py-1.5 text-[14px] font-medium text-[color:var(--danger-fg)] max-md:top-[184px]"
           >
             <span>去底失败，可以继续手画。</span>
             <button
               type="button"
               onClick={handleRetryCutout}
-              className="inline-flex h-8 items-center rounded-full bg-white px-3 text-[14px] font-bold text-[color:var(--danger-fg)]"
+              className="inline-flex h-11 items-center rounded-full bg-white px-3 text-[14px] font-bold text-[color:var(--danger-fg)]"
             >
               重试
             </button>
@@ -499,23 +774,66 @@ export function StudioOverlay({
             onCanvasReady={handleCanvasReady}
             onStrokeCommit={handleStrokeCommit}
             onHistoryChange={handleHistoryChange}
+            onStampChange={handleStampChange}
+            onPhotoEditChange={handlePhotoEditChange}
           />
-          {state.photoMode === 'adjust' ? (
-            // 去底预览期间禁止绘画：整张纸盖一层透明拦截层（预览图不可写）
-            <div aria-hidden="true" className="absolute inset-0 z-20 touch-none" />
-          ) : null}
         </div>
+
+        {/* 去底修补工具条（底部浮出；预览期间画纸可涂抹，因此不再盖透明拦截层） */}
+        {state.photoMode === 'adjust' ? (
+          <PhotoBrushBar
+            tool={photoTool}
+            brushSize={photoBrush}
+            onTool={handlePhotoTool}
+            onBrushSize={handlePhotoBrushSize}
+            undoDepth={photoUndoDepth}
+            onUndo={handlePhotoUndo}
+            recalcing={recalcing}
+          />
+        ) : null}
+
+        {/* 贴纸选择条（贴纸工具、尚未开始盖章时） */}
+        {state.photoMode === 'off' && state.tool === 'stamp' && stamp === null ? (
+          <StickerPicker
+            onPick={handlePickSticker}
+            onClose={() => {
+              boardRef.current?.cancelStamp()
+              patch({ tool: 'pen' })
+            }}
+            recentId={null}
+          />
+        ) : null}
+
+        {/* 贴纸调整浮条（已点选贴纸，Layer2 预览 + 拖动中） */}
+        {state.photoMode === 'off' && stamp !== null ? (
+          <StampPanel
+            stickerId={stamp.stickerId}
+            scale={stamp.scale}
+            rotation={stamp.rotation}
+            onScale={handleStampScale}
+            onRotation={handleStampRotation}
+            onConfirm={handleConfirmStamp}
+            onCancel={handleCancelStamp}
+          />
+        ) : null}
       </div>
 
-      <ToolDock
-        state={state}
-        onColor={handleColor}
-        onSize={handleSize}
-        onTool={handleTool}
-        onUndo={handleUndo}
-        onClear={handleClear}
-        canUndo={state.undoDepth > 0}
-      />
+      {/* 去底调整期间隐藏绘画工具坞：腾出舞台高度给预览 + 修补工具（绘画本就被禁用） */}
+      {state.photoMode === 'off' ? (
+        <ToolDock
+          state={state}
+          onColor={handleColor}
+          onSize={handleSize}
+          onTool={handleTool}
+          onBrush={handleBrush}
+          onSticker={handleStickerTool}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onClear={handleClear}
+          canUndo={state.undoDepth > 0}
+          canRedo={state.redoDepth > 0}
+        />
+      ) : null}
 
       <Modal
         open={confirmClear}
@@ -524,7 +842,9 @@ export function StudioOverlay({
         variant="dialog"
         closeOnScrim={false}
       >
-        <p className="text-[16px] leading-6 text-[color:var(--ink-soft)]">清空后不能撤销哦。</p>
+        <p className="text-[16px] leading-6 text-[color:var(--ink-soft)]">
+          清空后还能用「撤销」找回来哦。
+        </p>
         <div className="mt-5 flex justify-end gap-3">
           <BigButton variant="secondary" size="md" onClick={() => setConfirmClear(false)}>
             再想想
