@@ -33,6 +33,7 @@
 - 纯函数自检（可直接复跑）：`node web/scripts/floodfill-selfcheck.mjs` **38/38**；`node web/scripts/color-selfcheck.mjs` **20/20**。
 - 真浏览器 E2E（Playwright + 生产构建 + 真实 uvicorn + 临时数据库）：**27/27 PASS**，覆盖 档案创建 → v2 画室（6 模板 / 4 笔刷 / 填色 / 贴纸 / 撤销重做）→ 校准 4 风格与拉烟色 → 发射 → `flight_style=rocket`、`contrail_color=#ef4444` 落库 → events 表有 launch 事件 → `/screen` WebSocket 收到服务端补全的 `sprite_url=/media/...` 与风格字段；全程 0 pageerror / 0 console error。
 - 老库迁移实测：对 `server/data/sketch_flight.db` 快照执行 `init_db()`，12 列 → 14 列，6 架旧飞机全部读到 `jet` / `''`，行数与旧字段不变，重复执行幂等。
+- 家庭 NAS 实机部署（DSM 7.4 / Docker）：v2.0.0 镜像已上线，`/api/health` 返回 `version 2.0.0`；旧库启动时自动补列（`schema_version` 仍为 1），7 架飞机 / 1 个档案 / 10 个素材零丢失，`/media` 精灵 200；升级前已热备数据目录（`data.bak-v1-*`）。
 
 ### 已知限制
 
