@@ -31,9 +31,9 @@
 | 5 | PATCH | `/api/profiles/{id}` | `If-Match` + `{name?,color?,avatar?,sort?}` | `200` `{profile}` | `400`、`403`、`404`、`409 STALE_VERSION`、`410 PROFILE_DELETED` |
 | 6 | DELETE | `/api/profiles/{id}?cascade=` | `cascade=true` 才级联 | `200` `{deleted_planes}` | `403`、`404`、`409 PROFILE_NOT_EMPTY` |
 | 7 | GET | `/api/planes` | `profile_id?`,`include_deleted?`,`limit`,`cursor` | `200` `{items,next_cursor,total}` | `400`、`403`、`404 PROFILE_NOT_FOUND` |
-| 8 | POST | `/api/planes` | 全字段（`id/client_id/profile_id/name/trail_color/sound_kind/active/created_at/updated_at`） | `201` `{plane,created:true}`；同 `client_id` 已存在 → `200` `{plane,created:false}` | `400`、`403`、`404`、`409 QUOTA_PLANES` |
+| 8 | POST | `/api/planes` | 全字段（`id/client_id/profile_id/name/trail_color/sound_kind/flight_style?/contrail_color?/active/created_at/updated_at`） | `201` `{plane,created:true}`；同 `client_id` 已存在 → `200` `{plane,created:false}` | `400`、`403`、`404`、`409 QUOTA_PLANES` |
 | 9 | GET | `/api/planes/{id}` | `include_deleted?` | `200` `{plane,assets}` | `403`、`404 PLANE_NOT_FOUND`、`410 PLANE_DELETED` |
-| 10 | PATCH | `/api/planes/{id}` | `If-Match` + `{name?,trail_color?,sound_kind?,active?,updated_at?}` | `200` `{plane}` | `400`、`403`、`404`、`409 STALE_VERSION`、`410` |
+| 10 | PATCH | `/api/planes/{id}` | `If-Match` + `{name?,trail_color?,sound_kind?,flight_style?,contrail_color?,active?,updated_at?}` | `200` `{plane}` | `400`、`403`、`404`、`409 STALE_VERSION`、`410` |
 | 11 | DELETE | `/api/planes/{id}` | — | `204`（无 body，幂等） | `403`、`404`、`409 PLANE_IN_USE` |
 | 12 | POST | `/api/planes/{id}/restore` | 无 body | `200` `{plane}` | `403`、`404`、`409 QUOTA_PLANES`、`410 PROFILE_DELETED` |
 | 13 | GET | `/api/planes/{id}/assets` | — | `200` `{items:[PlaneAsset]}` | `404`、`410` |
@@ -51,6 +51,8 @@
 - **飞机不可换档案**：`PATCH` 含 `profile_id` / `id` / `deleted_at` → `400 INVALID_REQUEST`；`sound_kind` 未知值回退 `jet`。
 - **媒体路径**：`/media/<profile_id>/<UTC YYYY-MM>/<plane_id>/<kind>-<sha8>.<ext>`，扩展名白名单 `png|jpg|jpeg|webp|m4a|webm`；不匹配正则、路径穿越、绝对路径一律 `400 PATH_INVALID`。
 - **事件类型**：`launch` / `tap` / `theme_change` / `plane_update` / `plane_delete` / `plane_restore`。先落库提交、后广播；广播失败不影响 `202`。
+- **v2 广播前 enrichment**：`launch` / `plane_restore` 在广播前会用 DB 权威数据补全 `payload.plane`（`id/name/trail_color/sound_kind/profile_id/flight_style/contrail_color` + 素材 URL），使客户端不必知道服务端 `/media` 路径；落库的 `events.payload_json` 仍是客户端原文。飞机不存在/已删除时原样透传，不报错。
+- **v2 飞机字段**：`flight_style ∈ {jet,prop,rocket,balloon}`（缺省 `jet`）；`contrail_color` 为空串或 `#RRGGBB`（入库小写），空串表示「未提取，前端回退 `trail_color`」。老数据库启动时幂等 `ALTER TABLE` 补列，老记录自动取默认值。
 
 ## 3. WebSocket `/ws/sky`
 
@@ -105,12 +107,12 @@ Upgrade: websocket
 `event` 的 `payload.type` 与其余字段：
 
 ```json
-{"v":1,"id":"3e4f5a6b-7777-4888-8999-aaaabbbbcccc","type":"event","ts":1764734400456,"source_client_id":"a1b2c3d4-1111-4222-8333-444455556666","payload":{"type":"launch","plane":{"id":"3f2b9c1d-aaaa-4bbb-8ccc-ddddeeeeffff","name":"彩虹闪电号","sprite_url":"/media/9a1c0b2d-2222-4333-8444-555566667777/2026-12/3f2b9c1d-aaaa-4bbb-8ccc-ddddeeeeffff/sprite-1a2b3c4d.png","trail_color":"#38bdf8","sound_kind":"jet","audio_url":"/media/…/audio-9f8e7d6c.m4a","profile_id":"9a1c0b2d-2222-4333-8444-555566667777"},"theme":"day"}}
+{"v":1,"id":"3e4f5a6b-7777-4888-8999-aaaabbbbcccc","type":"event","ts":1764734400456,"source_client_id":"a1b2c3d4-1111-4222-8333-444455556666","payload":{"type":"launch","plane":{"id":"3f2b9c1d-aaaa-4bbb-8ccc-ddddeeeeffff","name":"彩虹闪电号","sprite_url":"/media/9a1c0b2d-2222-4333-8444-555566667777/2026-12/3f2b9c1d-aaaa-4bbb-8ccc-ddddeeeeffff/sprite-1a2b3c4d.png","trail_color":"#38bdf8","sound_kind":"jet","flight_style":"rocket","contrail_color":"#f97316","audio_url":"/media/…/audio-9f8e7d6c.m4a","profile_id":"9a1c0b2d-2222-4333-8444-555566667777"},"theme":"day"}}
 ```
 
 | `payload.type` | 其余字段 |
 |---|---|
-| `launch` | `plane:{id,name,sprite_url,trail_color,sound_kind,audio_url?,profile_id}`、`theme:"day\|sunset\|aurora\|night"` |
+| `launch` | `plane:{id,name,sprite_url,trail_color,sound_kind,flight_style,contrail_color,audio_url?,profile_id}`、`theme:"day\|sunset\|aurora\|night"` |
 | `tap` | `plane_id`、`kind:"loop"` |
 | `theme_change` | `theme` |
 | `plane_update` | `plane_id`、`active:0\|1` |

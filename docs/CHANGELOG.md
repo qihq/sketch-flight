@@ -2,6 +2,46 @@
 
 遵循语义化版本。日期为 UTC+8。
 
+## v2.0.0 — 2026-12-07
+
+家庭游玩粘性升级：**画室进阶 · 纸画去底精修 · 飞行玩法升级**。技术栈与「单容器、无外部 AI、离线优先」约束不变；数据库/接口向下兼容（老库自动补列，老记录取默认值）。
+
+### 新增
+
+- **画室 4 层 Canvas 架构**：Layer0 纸画底图 / Layer1 绘画主层 / Layer2 实时预览层 / Layer3 临摹参考层（DOM SVG）；导出严格只合成 Layer0 + Layer1，临摹线稿绝不进 PNG。撤销/重做升级为**混合快照栈**（上限 20 步 + Redo，快照按逻辑像素保存并及时 `close()` 释放，iPad 不爆内存）。
+- **4 种儿童笔刷**：蜡笔（`perfect-freehand` 压感 + 64×64 离屏噪声颗粒 Pattern）、马克笔（0.45 半透明叠色）、彩虹笔（按笔迹累计里程推进 HSL 色相）、星尘笔（每 18~26px 随机 4/5 角小星星）；保留橡皮与 3 档笔粗。
+- **油漆桶填色**：非递归扫描线泛洪（`tolerance=32`，RGBA 比较、透明区域可填），填充后边界外扩 1px 仅覆盖半透明抗锯齿像素以消除白边；同色点击不产生撤销记录；纯函数模块 + 可执行自检脚本。
+- **趣味贴纸/印章**：10 枚内置矢量印章（尖机翼 / 双翼 / 尾翼 / 驾驶舱 / 舷窗 / 螺旋桨 / 尾焰 / 五角星 / 闪电 / 爱心），点击落在画布中央 → 单指拖动 + 大小/角度滑杆调整 →「盖章」光栅化并入 Layer1 并进撤销栈；取消不产生像素。
+- **多模板临摹线稿**：6 套内置 SVG（空白 / 经典喷气机 / 复古双翼机 / 太空火箭 / 直升机 / 热气球），支持 0% / 25% / 50% 透明度。
+- **纸画去底精修**：缓存原始裁剪图，新增擦除笔（`destination-out` 擦阴影杂物）与还原笔（刷回被误抠的浅色机翼），3 档画刷 + 独立撤销；「自动提亮色彩」默认开启（非透明像素饱和度 +15% / 对比度 +10%）；透明边缘 1px alpha 柔化；保留「不去底，直接裁剪起飞」兜底。
+- **飞行风格与拉烟联动**：`flight_style ∈ {jet, prop, rocket, balloon}`，巡航速度 1.25× / 0.90× / 1.40× / 0.65×，入场、浮动、倾角与专属尾迹粒子差异化（双股火焰 / 白色虚线气流+泡泡 / 大仰角冲天+金尘 / 漂浮彩点）；校准阶段自动从透明 PNG 提取画作主色作为 `contrail_color`（低饱和灰白黑过滤 + 色相分桶众数，全灰回退 `#38bdf8`），可点按微调。
+- **无惩罚动态天气彩蛋**（每 35~60 秒随机）：彩虹雨云（穿过获 6 秒机身彩虹闪光）、友好热气球/飞鸟 NPC（靠近弹爱心/笑脸气泡）、极光/星空主题流星雨（20 秒，驾驶模式星速翻倍）。
+- **兄弟同屏互动**：`/screen` 同屏上限 8 架（超编时最早一架平滑飞出，creator 端保持 30 架默认）；任意两机中心距 <120px 且不在 15 秒冷却内 → 中点爆发爱心/彩虹烟花；巡航点击某架飞机 → 最近一架编队伴飞 8 秒。
+- **联机闭环补齐**：前端发射成功后经 outbox 补发 `launch` 事件（rank 保证 upsert → asset → event 顺序）；服务端广播前用 DB 权威数据补全 `payload.plane`（`sprite_url` / `audio_url` / 风格字段），`/screen` 因此能在 1 秒内收到带贴图的入场事件。
+
+### 数据与接口
+
+- SQLite `planes` 新增 `flight_style TEXT NOT NULL DEFAULT 'jet'`、`contrail_color TEXT NOT NULL DEFAULT ''`；启动时 `PRAGMA table_info` 幂等补列（不重建表、不改 `schema_version`），`_verify_or_die()` 新增缺列硬校验。
+- Pydantic `PlaneCreate/PlanePatch/PlaneOut` 新增两字段；`flight_style` Literal 校验、`contrail_color` 允许空串或 `#RRGGBB`（入库小写）；`/ws/sky` 广播透传并由 enrichment 补全。
+- 前端类型、IndexedDB `planes` store 懒归一化、outbox 序列化与 LWW 合并全部补齐两字段；老记录/老服务端缺字段回退 `jet` / `''`。
+- 3 架本地示例飞机分别使用 `prop` / `rocket` / `balloon` 风格展示 v2 表现。
+
+### 已验证
+
+- 后端：`pytest` **99 passed**（v1 基线 71 + v2 新增 28；含老库迁移、字段校验、LWW、WS enrichment、审计与幂等）。
+- 前端：`tsc --noEmit` **0 error**；`vite build` 成功（JS 532.01 kB / gzip 166.78 kB，CSS 49.27 kB / gzip 9.74 kB，PWA 预缓存 13 项 607.70 KiB）。
+- 纯函数自检（可直接复跑）：`node web/scripts/floodfill-selfcheck.mjs` **38/38**；`node web/scripts/color-selfcheck.mjs` **20/20**。
+- 真浏览器 E2E（Playwright + 生产构建 + 真实 uvicorn + 临时数据库）：**27/27 PASS**，覆盖 档案创建 → v2 画室（6 模板 / 4 笔刷 / 填色 / 贴纸 / 撤销重做）→ 校准 4 风格与拉烟色 → 发射 → `flight_style=rocket`、`contrail_color=#ef4444` 落库 → events 表有 launch 事件 → `/screen` WebSocket 收到服务端补全的 `sprite_url=/media/...` 与风格字段；全程 0 pageerror / 0 console error。
+- 老库迁移实测：对 `server/data/sketch_flight.db` 快照执行 `init_db()`，12 列 → 14 列，6 架旧飞机全部读到 `jet` / `''`，行数与旧字段不变，重复执行幂等。
+
+### 已知限制
+
+- **未实跑**：真机 iPad + Apple Pencil 未手测（压感 / 掌拒 / 陀螺仪 / PWA 安装）；60 fps 未在真实 GPU 上采样（无头软光栅下 30 架压力落在 v1 基线波动区间，`autoQuality` 降载逻辑未改）。
+- 贴纸与填色为像素操作，**不进草稿**（草稿仍只恢复矢量笔迹）；贴纸像素仅在当前会话快照栈内可撤销。
+- 去底精修补丁工作副本按文档取 ≤1024 长边（精灵导出 ≤512，足够），不再在 1400 全图重算以避免冲掉修补。
+- 天气彩蛋每 35~60 秒随机触发，短时间体验需连续挂机观察；`/screen` 离场过渡期最多 11 架（3 架淡出中，1.05~1.4 秒收敛）。
+- 架构限制不变：单 uvicorn worker + SQLite 单写者、家庭规模（≤8 档案 / 单档案 ≤500 架）。
+
 ## v1.0.0 — 2026-12-03
 
 首个交付版本。家庭私人使用，单容器部署在群晖 DS918+。

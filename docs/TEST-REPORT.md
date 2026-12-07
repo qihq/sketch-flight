@@ -319,3 +319,77 @@ $env:PYTHONIOENCODING='utf-8'
 | `server/tests/test_boundaries.py` | B-03~B-16 负向断言 + 并发 |
 | `server/tests/test_ws.py` | WS 协议 + B-01 + B-02 |
 | `server/tests/test_security.py` | 安全头 / 无泄露 / 限流 / 生产 /docs+CSP |
+
+---
+
+## 11. v2.0 自动化验收追加（2026-12-07）
+
+> 范围：本文 §1–§10 为 v1.0.0 的验收记录；本节记录 v2.0（画室进阶 / 去底精修 / 飞行玩法）新增的自动化证据。
+> 命令均在仓库根执行，真实输出摘录。
+
+### 11.1 后端（pytest）
+
+```powershell
+server\.venv\Scripts\python.exe -m pytest server -q
+# 99 passed, 1 warning in 17.94s（v1 基线 71 + v2 新增 28）
+```
+
+v2 用例文件 `server/tests/test_v2_plane_fields.py`（28 条）覆盖：
+
+- 新库 `flight_style/contrail_color` 默认值 + 老库幂等补列（旧行零改写、重复 init 幂等、`schema_version` 不变）；
+- 创建 / 读取 / 列表 / PATCH 回合，`''` 清空语义，非法 `contrail_color` 与未知 `flight_style` → 400；
+- `plane_restore/plane_update` LWW 语义不回退；
+- `/ws/sky` `launch` / `plane_restore` 广播前 enrichment：DB 权威字段覆盖、`sprite_url` / `audio_url` 补全、无 DB 行/已删飞机原样透传、落库审计 payload 保持客户端原文、duplicate 幂等。
+
+### 11.2 前端（类型 + 构建）
+
+```powershell
+npm --prefix web run build
+# tsc --noEmit: 0 error
+# vite build: ✓ 2291 modules transformed, 17.37s
+#   dist/assets/index-*.js   532.01 kB │ gzip: 166.78 kB
+#   dist/assets/index-*.css   49.27 kB │ gzip:   9.74 kB
+#   PWA precache 13 entries (607.70 KiB)
+```
+
+（`vite build` 输出一条 >500 kB chunk 提示，为已知体积提示、非错误。）
+
+### 11.3 纯函数自检（可复跑，已入仓）
+
+```powershell
+node web/scripts/floodfill-selfcheck.mjs    # 38/38 通过
+node web/scripts/color-selfcheck.mjs        # 20 项通过 20，失败 0（含 512×512 性能项）
+```
+
+floodFill 自检覆盖：空画布、封闭矩形、透明区域、1px 边界扩张、容差内外、越界/非法尺寸、同色跳过、颜色工具；color 自检覆盖：纯色图、灰度回退、半透明边缘忽略、alpha 阈值边界、空图保护、众数桶、alpha 加权、输出格式。
+
+### 11.4 真浏览器 E2E（Playwright + 生产构建 + 真实 uvicorn + 临时数据库）
+
+```powershell
+python .runtime/e2e/v2_smoke.py    # 27/27 PASS（.runtime 为本地忽略目录，脚本随环境保留）
+```
+
+覆盖链路与断言：
+
+| 段 | 断言 |
+|---|---|
+| A 启动 | 档案选择 → 新建档案 → 天空渲染；`/screen` 大屏可打开 |
+| B 画室 v2 | 6 套临摹模板 / 50% 透明度生效；蜡笔落笔、彩虹+马克笔、撤销/重做、油漆桶填色（墨水像素 3 207 → 96 526）、10 枚贴纸、盖章合并 |
+| C 发射 | 校准弹窗 4 种飞行风格、选中态、拉烟色预览；发射完成回天空 |
+| D 落库 | `/api/planes` 返回 `flight_style=rocket`、`contrail_color=#ef4444`；events 表有 launch 事件且 payload 含风格字段 |
+| E 联机 | `/screen` WebSocket 收到 launch 广播；服务端补全 `sprite_url=/media/...`；`flight_style/contrail_color` 透传正确 |
+| F 稳定性 | 全程 0 pageerror / 0 console error |
+
+### 11.5 开发期模块级临时探针（未入仓，仅记录）
+
+| 模块 | 探针范围 | 结果 |
+|---|---|---|
+| 画室（Studio-1/2） | 临时 Vite + Playwright，桌面 / 320px 手机 / iPad 竖屏；模板、笔刷、填色、贴纸、photo-edit、导出、撤销栈上限、resize | 64/64 PASS（另：flood fill 38/38、栈上限 7/7、撤销重做对称 20 步） |
+| 天空引擎 | Node + esbuild 天气状态机；Playwright 无头引擎冒烟（4 风格速度、火箭入场、8 架上限离场、问候/伴飞、彩虹闪光、pilot 钳制、0 console error）；60 批换血 + 强制 GC | 22/22 PASS、20/20 PASS；8 架上限稳态 60 fps，30 架压力落在 v1 基线波动区间，无泄漏迹象 |
+
+### 11.6 v2 未覆盖 / 需真人验收
+
+- iPad 真机压感 / 掌拒 / 陀螺仪 / PWA 安装、iOS 麦克风授权；
+- 真实 GPU 上 60 fps 采样（含天气彩蛋长挂）；
+- 群晖反代 WSS 与家庭局域网真实多端（两 iPad + 大屏）体验；
+- 对应手测项见 `docs/MANUAL-TEST.md` §12（V2-01 ~ V2-20）。

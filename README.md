@@ -28,13 +28,17 @@
 
 - **四种天空主题**：晴空 / 晚霞 / 极光 / 星空（渐变、云层、双层波浪山丘、日月、星辰、极光带，一键循环）
 - **双飞行模式**：巡航（点击飞机翻筋斗 + 粒子烟花）/ 驾驶（拖拽、键盘 WASD/方向键、iPad 陀螺仪，撞星星 +1、彩虹圈 +3）
-- **手绘画室**：`perfect-freehand` 压感笔迹、临摹线（导出不含）、仅笔防误触、10 色蜡笔盘、3 档笔粗、橡皮、20 步矢量撤销、清空二次确认
+- **手绘画室**：`perfect-freehand` 压感笔迹、临摹线（导出不含）、仅笔防误触、10 色蜡笔盘、3 档笔粗、橡皮、撤销、清空二次确认
+- **v2 画室进阶**：4 层 Canvas 架构（导出只合成底图 + 绘画层，临摹层绝不进导出）；蜡笔 / 马克笔 / 彩虹笔 / 星尘笔 4 种儿童笔刷；油漆桶填色（非递归扫描线泛洪 + 1px 防白边）；10 枚飞机部件与装饰贴纸（拖动 / 缩放 / 旋转 / 盖章进画）；6 套临摹线稿模板（空白 / 喷气机 / 双翼机 / 火箭 / 直升机 / 热气球，0 / 25% / 50% 透明度）；混合快照撤销 + 重做（20 步，填色与贴纸同样可撤）
 - **白纸去底**：边缘采样 + 亮度/饱和度阈值 + BFS 泛洪，强度滑杆实时预览；照片导入后仍可补画
+- **v2 去底精修**：擦除笔（擦掉台灯阴影）/ 还原笔（刷回被误抠的浅色机翼），3 档笔刷 + 独立撤销；自动提亮（饱和度 +15% / 对比度 +10%，默认开）与 1px 边缘柔化；保留「不去底，直接裁剪起飞」兜底
 - **校准与发射**：Alpha 裁边 → 长边 ≤512px 透明 PNG → 左转/右转 45°、水平翻转、随机童趣名、录音 ≤3 秒（mp4/webm 自动降级）或 3 种 Web Audio 合成音兜底
+- **v2 飞行玩法**：4 种飞行风格（喷气机 / 螺旋桨 / 太空火箭 / 热气球）在速度、入场、尾迹、粒子上一眼可辨；自动从画作提取主色作为拉烟色；每 35~60 秒一次无惩罚天气彩蛋（彩虹雨云 / 友好 NPC 问好 / 极光星空流星雨）
 - **数字机库**：响应式 2/3 列网格、飞行中/停机坪状态角标、召回/起飞、驾驶、下载 PNG、软删除 + 回收站恢复
 - **多孩子档案**：无密码、选择即进入、最多 8 个、作品按档案隔离
 - **离线优先**：IndexedDB 六 store + 6 类 outbox 队列，断网可画/可校准/可发射/可进机库，联网后六触发点自动补同步（iOS 无 Background Sync，走 online/visibilitychange/focus/启动/定时/手动）
-- **多端联机**：`/ws/sky` 原生 WebSocket 广播，iPad 发射 → 大屏 ≤1 秒入场；广播排除发送端自身（防重影）
+- **多端联机**：`/ws/sky` 原生 WebSocket 广播，iPad 发射 → 大屏 ≤1 秒入场（`launch` 事件由服务端用 DB 权威数据补全 `sprite_url` 与风格字段）；广播排除发送端自身（防重影）
+- **v2 兄弟同屏**：`/screen` 同屏上限 8 架（超出时最早一架平滑飞出）；两机相遇 <120px 触发爱心/彩虹烟花；巡航点击飞机 → 最近一架编队伴飞 8 秒
 - **大屏模式**：`/screen` 只读、无创作入口、极简角标、断线自动重连、3 秒隐藏鼠标
 - **PWA**：可「添加到主屏幕」standalone 运行、应用壳离线缓存
 
@@ -112,14 +116,16 @@ docker build -f deploy/Dockerfile.prebuilt -t sketch-flight:latest .
 
 | 项 | 结果 |
 |---|---|
-| 前端类型检查 / 构建 | `tsc --noEmit` 0 error；`vite build` 成功（dist 约 541KB） |
-| 后端测试 | `pytest` **71 passed** |
+| 前端类型检查 / 构建 | `tsc --noEmit` 0 error；`vite build` 成功（v2.0：JS 532 kB / gzip 167 kB，CSS 49 kB） |
+| 后端测试 | `pytest` **99 passed**（含 v2 字段 / 老库迁移 / WS enrichment） |
+| 纯函数自检 | `floodfill-selfcheck` **38/38**、`color-selfcheck` **20/20**（可直接 `node` 复跑） |
+| 真浏览器 E2E（v2） | 档案 → v2 画室（模板/笔刷/填色/贴纸/撤销重做）→ 4 风格发射 → 落库 → `/screen` 实时收到补全广播：**27/27 PASS**，0 console 报错 |
 | 容器 | 镜像 259MB，`healthy`，常驻内存 **41MB / 256MB**，`read_only` 下正常运行 |
-| 真浏览器 E2E | 建档案 → 画 → 校准 → 发射 → 飞行 → 机库 → `/screen` 只读：**15/15 PASS**，console 0 报错 |
+| 真浏览器 E2E（v1 回归） | 建档案 → 画 → 校准 → 发射 → 飞行 → 机库 → `/screen` 只读：15/15 PASS |
 | PWA（HTTPS） | Service Worker 激活、`isSecureContext`、manifest 可访问、**断网 reload 仍渲染** |
-| 离线全链路 | 断网画画 → 校准 → 发射 → 机库「离线可用」：**7/7 PASS** |
+| 离线全链路 | 断网画画 → 校准 → 发射 → 机库「离线可用」：7/7 PASS |
 
-**未实测**（如实标注）：iPad 真机（Pencil 压感/掌拒/陀螺仪/PWA 安装）、iOS 录音、60fps 帧率采样、群晖真机反向代理 WSS —— 手测步骤见 [docs/MANUAL-TEST.md](docs/MANUAL-TEST.md)。
+**未实测**（如实标注）：iPad 真机（Pencil 压感/掌拒/陀螺仪/PWA 安装）、iOS 录音、真实 GPU 上的 60fps 帧率采样、群晖真机反向代理 WSS —— 手测步骤见 [docs/MANUAL-TEST.md](docs/MANUAL-TEST.md)。
 
 ### 安全模型（重要，请读）
 
@@ -163,13 +169,15 @@ per child profile and can be recalled at any time.
 
 - **4 sky themes** — Clear / Sunset / Aurora / Starry night (gradients, clouds, two-layer rolling hills, sun/moon, stars, aurora ribbons)
 - **2 flight modes** — Cruise (tap a plane for a loop-the-loop + particle burst) / Pilot (drag, WASD/arrows, iPad gyroscope; ★ +1, rainbow ring +3)
-- **Drawing studio** — `perfect-freehand` pressure strokes, tracing outline (never exported), pen-only palm rejection, 10 crayon colors, 3 brush sizes, eraser, 20-step vector undo, confirm-before-clear
-- **White-paper cutout** — edge sampling + luma/saturation threshold + BFS flood fill with a live strength slider; you can keep drawing after the cutout
+- **v2 studio upgrade** — 4-layer canvas (only base + paint layers are exported; the tracing layer never is); crayon / marker / rainbow / sparkle brushes; paint-bucket fill (non-recursive scanline flood fill + 1px anti-white-gap pass); 10 plane-part & decoration stamps (drag / scale / rotate / stamp into the painting); 6 tracing templates (blank / jet / biplane / rocket / helicopter / balloon) at 0 / 25% / 50% opacity; hybrid snapshot undo **+ redo** (20 steps, fill & stamps included)
+- **v2 cutout repair** — erase brush (remove lamp shadows) and restore brush (paint back mis-cut pale wings) with 3 brush sizes and a separate undo; auto brighten (saturation +15% / contrast +10%, default on) and 1px edge softening; the “skip cutout” fallback is still there
 - **Calibration & launch** — alpha trim → max edge 512px transparent PNG → rotate ±45° / flip / random cute name / record ≤3s engine sound (mp4→webm fallback) or 3 Web Audio synth presets
+- **v2 flight styles** — jet / prop / rocket / balloon differ in cruise speed, entry, trails and particles; the dominant artwork colour is extracted automatically and used as the contrail colour; a non-punitive weather surprise every 35–60s (rainbow cloud / friendly NPC greeting / meteor shower on aurora & night themes)
 - **Digital hangar** — responsive 2/3-column grid, flying/parked badges, recall/launch, pilot, download PNG, soft delete + trash restore
 - **Multi-child profiles** — passwordless, up to 8, per-profile artwork isolation
 - **Offline-first** — 6 IndexedDB stores + a 6-kind outbox queue; draw/calibrate/launch/browse offline, auto-flush on six triggers (no Background Sync on iOS)
-- **Multi-device sync** — native WebSocket broadcast on `/ws/sky`; launch on iPad appears on `/screen` within a second; the sender is excluded to avoid double rendering
+- **Multi-device sync** — native WebSocket broadcast on `/ws/sky`; launch on iPad appears on `/screen` within a second (the server enriches the broadcast with the real `sprite_url` and style fields); the sender is excluded to avoid double rendering
+- **v2 sibling play** — `/screen` caps at 8 planes (the oldest glides out smoothly); two planes closer than 120px burst a heart/rainbow firework; tapping a cruising plane makes the nearest one fly in formation for 8s
 - **Big-screen mode** — `/screen` is read-only, no creation entry points, minimal badge, auto-reconnect, cursor hides after 3s
 - **PWA** — installable to the iPad home screen, offline-capable app shell
 
@@ -219,15 +227,17 @@ docker build -f deploy/Dockerfile.prebuilt -t sketch-flight:latest .
 
 | Item | Result |
 |---|---|
-| Type-check / build | `tsc --noEmit` 0 errors; `vite build` succeeds (~541KB dist) |
-| Backend tests | `pytest` **71 passed** |
+| Type-check / build | `tsc --noEmit` 0 errors; `vite build` succeeds (v2.0: JS 532 kB / gzip 167 kB, CSS 49 kB) |
+| Backend tests | `pytest` **99 passed** (v2 fields / legacy-DB migration / WS enrichment included) |
+| Pure-function self-checks | `floodfill-selfcheck` **38/38**, `color-selfcheck` **20/20** (rerunnable with `node`) |
+| Browser E2E (v2) | profile → v2 studio (templates / 4 brushes / fill / stamps / undo-redo) → 4 flight styles → launch → DB round-trip → `/screen` receives the enriched live broadcast: **27/27 PASS**, 0 console errors |
 | Container | 259MB image, `healthy`, **41MB / 256MB** resident memory, runs under `read_only` |
-| Browser E2E | profile → draw → calibrate → launch → fly → hangar → read-only `/screen`: **15/15 PASS**, 0 console errors |
+| Browser E2E (v1 regression) | profile → draw → calibrate → launch → fly → hangar → read-only `/screen`: 15/15 PASS |
 | PWA (HTTPS) | Service worker active, `isSecureContext`, manifest served, **reload renders while offline** |
-| Offline full chain | Offline draw → calibrate → launch → hangar ("offline ready"): **7/7 PASS** |
+| Offline full chain | Offline draw → calibrate → launch → hangar ("offline ready"): 7/7 PASS |
 
 **Not yet tested** (stated honestly): real iPad (Pencil pressure, palm rejection, gyroscope, PWA install),
-iOS recording, 60fps sampling, and Synology reverse-proxy WSS on real hardware — see [docs/MANUAL-TEST.md](docs/MANUAL-TEST.md).
+iOS recording, 60fps sampling on a real GPU, and Synology reverse-proxy WSS on real hardware — see [docs/MANUAL-TEST.md](docs/MANUAL-TEST.md).
 
 ### Security model (please read)
 
