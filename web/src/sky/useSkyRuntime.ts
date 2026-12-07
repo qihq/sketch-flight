@@ -93,6 +93,9 @@ export function useSkySprites(planes: readonly LocalPlane[]): SkyPlane[] {
         audioUrl: plane.audioUrl,
         profileId: plane.profileId,
         active: plane.isActive ? 1 : 0,
+        // v2：飞行风格 + 拉烟主色（引擎内部对非法值/空串做兜底）
+        flightStyle: plane.flightStyle,
+        contrailColor: plane.contrailColor,
       }
       return skyPlane
     })

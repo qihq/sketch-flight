@@ -29,7 +29,7 @@ import type {
   PlaneRestoreEventPayload,
   SkyThemeId,
 } from '../types'
-import type { SkyEngine } from '../engine/skyEngine'
+import type { SkyEngine, SkyEngineOptions } from '../engine/skyEngine'
 import { getSkyTheme } from '../engine/skyEngine'
 import { useSkySprites } from '../sky/useSkyRuntime'
 import { SkyCanvas } from '../sky/SkyCanvas'
@@ -73,6 +73,12 @@ const CURSOR_IDLE_MS = 3_000
 /** 录音 Blob 缓存上限（按 URL；大屏长时间运行防无界增长）。 */
 const RECORDED_CACHE_LIMIT = 40
 
+/**
+ * v2：`/screen` 引擎构造选项 —— 同屏上限 8 架（文档 §4.4）。
+ * 超编时引擎让最早一架「平滑飞出」而不是硬消失；创作端不传本选项，保持契约默认 30 架。
+ */
+const SCREEN_ENGINE_OPTIONS: SkyEngineOptions = { maxFlying: 8 }
+
 // ============================================================================
 // 纯函数 / 小工具
 // ============================================================================
@@ -86,6 +92,9 @@ function localPlaneFromLaunch(plane: LaunchPlanePayload, fallbackProfileId: stri
     profileId: plane.profileId.length > 0 ? plane.profileId : fallbackProfileId ?? '',
     name: plane.name,
     trailColor: plane.trailColor,
+    // v2：WS 广播透传的飞行风格 / 拉烟主色（老服务端缺省 → 'jet' / ''，前端回退 trailColor）
+    flightStyle: plane.flightStyle ?? 'jet',
+    contrailColor: plane.contrailColor ?? '',
     soundKind: plane.soundKind,
     isActive: true,
     isSample: false,
@@ -536,6 +545,7 @@ export function ScreenView(props: ScreenViewProps): React.ReactElement {
         mode="cruise"
         pilotPlaneId={null}
         paused={hidden}
+        engineOptions={SCREEN_ENGINE_OPTIONS}
         onPlaneTap={handlePlaneTap}
         onScoreChange={handleScoreChange}
         onLaunchComplete={handleLaunchComplete}

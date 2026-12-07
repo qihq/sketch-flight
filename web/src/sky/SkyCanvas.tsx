@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type * as React from 'react'
 import type { SkyMode, SkyThemeId } from '../types'
-import type { SkyEngine, SkyPlane } from '../engine/skyEngine'
+import type { SkyEngine, SkyEngineOptions, SkyPlane } from '../engine/skyEngine'
 import { cx } from '../ui'
 import { useSkyRuntime } from './useSkyRuntime'
 
@@ -39,6 +39,11 @@ export interface SkyCanvasExtraProps extends SkyCanvasProps {
   className?: string
   /** canvas 元素 id（HUD 的 aria-controls 指向它） */
   id?: string
+  /**
+   * v2：引擎构造选项（只在校内 mount 时读取一次）。
+   * `/screen` 用 `{ maxFlying: 8 }` 限制同屏 8 架；创作端不传 = 契约默认 30。
+   */
+  engineOptions?: SkyEngineOptions
 }
 
 /** 指针快照（canvas 逻辑 CSS px） */
@@ -73,6 +78,7 @@ export function SkyCanvas(props: SkyCanvasExtraProps): React.ReactElement {
     onLaunchComplete,
     onFps,
     engineRef,
+    engineOptions,
     className,
     id,
   } = props
@@ -92,6 +98,7 @@ export function SkyCanvas(props: SkyCanvasExtraProps): React.ReactElement {
     mode,
     pilotPlaneId,
     paused: paused || hidden,
+    engineOptions,
     engineRef,
     onPlaneTap,
     onScoreChange,
