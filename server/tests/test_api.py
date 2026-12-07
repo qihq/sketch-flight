@@ -65,7 +65,7 @@ def test_spa_shell_is_served_for_root_and_screen(client):
 def test_version_contract(client):
     response = client.get("/api/version")
     assert response.status_code == 200, response.text
-    assert response.json() == {"version": "1.0.0", "api_version": "1"}
+    assert response.json() == {"version": "2.0.0", "api_version": "1"}
 
 
 def test_openapi_exposes_seventeen_route_operations(client):

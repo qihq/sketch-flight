@@ -1,7 +1,7 @@
 {
   "name": "sketch-flight-web",
   "private": true,
-  "version": "0.1.0",
+  "version": "2.0.0",
   "description": "彩绘飞翔 / Sketch Flight · 家庭私人版手绘飞机飞行 PWA（前端）",
   "type": "module",
   "scripts": {

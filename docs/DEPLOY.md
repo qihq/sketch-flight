@@ -33,7 +33,7 @@
 5. **确认健康**（在 NAS 本机执行，因为端口只绑回环）
    ```bash
    curl -fsS http://127.0.0.1:8000/api/health
-   # {"ok":true,"db":"ok","version":"1.0.0","time":"2026-…Z"}
+   # {"ok":true,"db":"ok","version":"2.0.0","time":"2026-…Z"}
    docker compose -f deploy/docker-compose.yml ps   # 状态应为 healthy
    ```
 6. **在 DSM 图形界面里**也可以在 Container Manager → 项目 → 新增，选择该 compose 文件；但 `SKETCH_DATA_HOST` 等变量建议用「环境」页签填，避免默认值 `../data` 落到仓库目录里。
