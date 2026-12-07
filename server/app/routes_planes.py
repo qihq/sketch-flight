@@ -78,6 +78,8 @@ async def create_plane(
         name=body.name,
         trail_color=body.trail_color,
         sound_kind=body.sound_kind,
+        flight_style=body.flight_style,
+        contrail_color=body.contrail_color,
         active=int(body.active),
         created_at=body.created_at or now,
         updated_at=body.updated_at or now,

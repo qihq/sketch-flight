@@ -16,6 +16,7 @@ import type {
   DeviceRole,
   EventPayload,
   EventType,
+  FlightStyle,
   Page,
   Plane,
   PlaneAsset,
@@ -248,6 +249,38 @@ function toBool(value: unknown): boolean {
 
 function toBit(value: unknown): 0 | 1 {
   return toBool(value) ? 1 : 0
+}
+
+// ============================================================================
+// v2 语义字段归一化（老服务端 / 老 IndexedDB 记录缺字段 → 默认值）
+// ============================================================================
+
+/** 飞行风格缺省值（老服务端/老记录缺失 → 'jet'，与服务端 flight_style DEFAULT 同口径）。 */
+export const DEFAULT_FLIGHT_STYLE: FlightStyle = 'jet'
+
+/** 拉烟主色缺省值（'' = 未提取，前端回退 trailColor）。 */
+export const DEFAULT_CONTRAIL_COLOR = ''
+
+/** 归一化飞行风格：4 值之外（含 undefined）→ 'jet'。 */
+export function normalizeFlightStyle(value: unknown): FlightStyle {
+  if (value === 'jet' || value === 'prop' || value === 'rocket' || value === 'balloon') {
+    return value
+  }
+  return DEFAULT_FLIGHT_STYLE
+}
+
+/** 拉烟主色是否合法：空串（未提取）或 #RRGGBB。 */
+export function isValidContrailColor(value: string): boolean {
+  return value === '' || /^#[0-9a-fA-F]{6}$/.test(value)
+}
+
+/** 归一化拉烟主色：合法 #RRGGBB 统一小写；其它（含 undefined）→ ''（未提取）。 */
+export function normalizeContrailColor(value: unknown): string {
+  if (typeof value !== 'string') {
+    return DEFAULT_CONTRAIL_COLOR
+  }
+  const text = value.trim()
+  return /^#[0-9a-fA-F]{6}$/.test(text) ? text.toLowerCase() : DEFAULT_CONTRAIL_COLOR
 }
 
 // ============================================================================
@@ -647,6 +680,9 @@ export async function createPlane(input: PlaneCreateInput): Promise<{ plane: Pla
     name: input.name,
     trail_color: input.trailColor,
     sound_kind: input.soundKind,
+    // v2：缺省也显式下发，保证老/新服务端落库口径一致（'' = 未提取）
+    flight_style: normalizeFlightStyle(input.flightStyle),
+    contrail_color: normalizeContrailColor(input.contrailColor),
     active: toBit(input.isActive ?? true),
     created_at: input.createdAt,
     updated_at: input.updatedAt,
@@ -675,6 +711,11 @@ export async function patchPlane(id: string, patch: PlanePatch, version: number)
   if (patch.name !== undefined) body.name = patch.name
   if (patch.trailColor !== undefined) body.trail_color = patch.trailColor
   if (patch.soundKind !== undefined) body.sound_kind = patch.soundKind
+  // v2：两字段可更新；contrailColor='' 是合法的「清空」（wire 显式发空串，不是省略）
+  if (patch.flightStyle !== undefined) body.flight_style = normalizeFlightStyle(patch.flightStyle)
+  if (patch.contrailColor !== undefined) {
+    body.contrail_color = normalizeContrailColor(patch.contrailColor)
+  }
   if (patch.isActive !== undefined) body.active = toBit(patch.isActive)
   if (patch.updatedAt !== undefined) body.updated_at = patch.updatedAt
 
@@ -893,6 +934,9 @@ function planeFromWire(raw: unknown): Plane {
     name: asString(o.name),
     trailColor: asString(o.trailColor, '#38bdf8'),
     soundKind: asSoundKind(o.soundKind),
+    // v2：老服务端不返回这两字段 → 'jet' / ''（字段缺失/非法都收敛到默认值）
+    flightStyle: normalizeFlightStyle(o.flightStyle),
+    contrailColor: normalizeContrailColor(o.contrailColor),
     isActive: toBool(o.isActive),
     isSample: toBool(o.isSample),
     createdAt: asString(o.createdAt),

@@ -9,6 +9,9 @@
 --     INSERT OR IGNORE）→ 可安全重复执行，不需要「是否已建库」的额外判断
 --   · 本文件只描述「当前目标形态」。增量迁移（ALTER TABLE ...）写在
 --     server/app/db.py 的 MIGRATIONS 里，绝不再回到本文件里追加（见 DATA.md §B）
+--   · v2 纯加列例外：planes 的 flight_style / contrail_color 只做「可空性 + 默认值」
+--     的加法；老库由 db.py 的 _ensure_plane_columns() 在启动时用 PRAGMA table_info
+--     做幂等补列（不改变 schema_version，旧数据零影响）。
 -- 权威关系：本文件 = DDL 单源。DATA.md §A 只做字段字典/索引用途/PRAGMA 语义，
 --   不复制 DDL 正文，避免两份拷贝分叉（AUTHORITY.md 单源化原则）。
 -- 与 SPEC.md §数据模型 的差异逐条登记在 DATA.md §0，不做静默改动。
@@ -68,6 +71,13 @@ CREATE TABLE IF NOT EXISTS planes (
   sound_kind  TEXT    NOT NULL DEFAULT 'jet'
                       CHECK (sound_kind IN ('jet','prop','magic','recorded')),
                                                    -- 'recorded' = 有 audio 素材；其余为 Web Audio 合成音
+  flight_style TEXT   NOT NULL DEFAULT 'jet'
+                      CHECK (flight_style IN ('jet','prop','rocket','balloon')),
+                                                   -- v2：飞行风格（老库由 db.py 启动时幂等补列）
+  contrail_color TEXT NOT NULL DEFAULT ''
+                      CHECK (contrail_color = '' OR contrail_color GLOB
+                             '#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]'),
+                                                   -- v2：画作主色 '#RRGGBB'；'' = 未提取，回退 trail_color
   active      INTEGER NOT NULL DEFAULT 1
                       CHECK (active IN (0,1)),     -- 1=飞行中 / 0=停机坪（FR-28/FR-43；DB 用 0/1，API/TS 用 boolean）
   is_sample   INTEGER NOT NULL DEFAULT 0

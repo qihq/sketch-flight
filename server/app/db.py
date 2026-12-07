@@ -7,7 +7,8 @@
   * **单写连接 + 全局 ``asyncio.Lock``**：所有写事务经 ``WRITE_LOCK`` 串行化，事务一律
     ``BEGIN IMMEDIATE``；读操作走**短连接、不加锁**（WAL 读写并发），不按表分锁。
   * 写事务必须短（<50ms）：文件 IO / 上传 / sha256 全部在锁外完成，锁内只写 DB 行。
-  * 启动：先做旧骨架/降级探测 → ``executescript(schema.sql)``（幂等）→ 应用 ``MIGRATIONS``
+  * 启动：先做旧骨架/降级探测 → ``executescript(schema.sql)``（幂等）→ v2 纯加列幂等补列
+    （``_ensure_plane_columns``：PRAGMA table_info 存在性检查）→ 应用 ``MIGRATIONS``
     → 校验 ``meta.schema_version`` == ``LATEST_SCHEMA_VERSION`` → 结构/完整性自检 → 断言 WAL。
   * 本模块**只有连接/PRAGMA/事务/自检**，不含任何业务 SQL（业务在 repository.py）。
 
@@ -46,6 +47,28 @@ SCHEMA_VERSION = LATEST_SCHEMA_VERSION  # 兼容旧名字
 # 增量迁移台账：``(目标版本号, DDL 脚本)``，必须从 2 起连续编号；全新建库走 schema.sql
 # 快路径，不重放历史迁移（DATA.md §B.3）。M0 无增量迁移。
 MIGRATIONS: tuple[tuple[int, str], ...] = ()
+
+#: v2 纯加列（幂等补列）：``(列名, 列定义)``。只做 ``ADD COLUMN`` 加法，绝不改/删既有列
+#: 与数据；启动时用 ``PRAGMA table_info(planes)`` 判存在性，所以新库（schema.sql 已建列）
+#: / 已补过的老库 / 重复启动都是 no-op。不带 CHECK 会与 schema.sql 目标形态分叉，故保留。
+PLANES_V2_COLUMNS: tuple[tuple[str, str], ...] = (
+    (
+        "flight_style",
+        "TEXT NOT NULL DEFAULT 'jet' "
+        "CHECK (flight_style IN ('jet','prop','rocket','balloon'))",
+    ),
+    (
+        "contrail_color",
+        "TEXT NOT NULL DEFAULT '' "
+        "CHECK (contrail_color = '' OR contrail_color GLOB "
+        "'#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]')",
+    ),
+)
+
+#: 启动硬校验要求的 planes v2 列（补列之后仍缺 = 结构被手工破坏，启动即失败）
+REQUIRED_PLANE_COLUMNS: frozenset[str] = frozenset(
+    {"flight_style", "contrail_color"}
+)
 
 REQUIRED_TABLES: frozenset[str] = frozenset({"profiles", "planes", "plane_assets", "events", "meta"})
 REQUIRED_INDEXES: frozenset[str] = frozenset(
@@ -203,6 +226,47 @@ def _table_names(conn: sqlite3.Connection) -> set[str]:
     return {str(row[0]) for row in rows}
 
 
+def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    """``PRAGMA table_info(<table>)`` → 列名集合（仅存在性检查；table 只传模块内常量）。"""
+    return {str(row["name"]) for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _ensure_plane_columns(conn: sqlite3.Connection) -> list[str]:
+    """v2 幂等补列：老库缺 ``flight_style`` / ``contrail_color`` 时 ALTER TABLE 补上。
+
+    设计要点（最小侵入 / 完全向下兼容）：
+      * 只做 additive 的 ``ADD COLUMN ... DEFAULT``：既有行自动取默认值
+        （``'jet'`` / ``''``），**不 UPDATE、不重建表、不丢任何旧数据**；
+      * 用 ``PRAGMA table_info(planes)`` 做存在性检查，因此重复启动、新库
+        （schema.sql 已含列）、已补过的老库全部是 no-op；
+      * 两条 ALTER 在同一 ``BEGIN IMMEDIATE`` 事务内执行，任一失败整体回滚；
+      * 不改 ``meta.schema_version``：这是纯加列兼容，不改变既有版本语义
+        （MIGRATIONS 链保持 M0 = v1 不动）。
+
+    返回本次实际新增的列名（幂等 no-op 时为空列表）。
+    """
+    if "planes" not in _table_names(conn):
+        return []  # 空库：schema.sql 会建全；缺表由 _verify_or_die 兜底报错
+    existing = _table_columns(conn, "planes")
+    missing = [(name, ddl) for name, ddl in PLANES_V2_COLUMNS if name not in existing]
+    if not missing:
+        return []
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for name, ddl in missing:
+            conn.execute(f"ALTER TABLE planes ADD COLUMN {name} {ddl}")
+        conn.execute("COMMIT")
+    except BaseException:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:  # pragma: no cover - 事务可能已被 SQLite 自动回滚
+            pass
+        raise
+    added = [name for name, _ddl in missing]
+    logger.info("planes 表幂等补列（v2 加列，旧数据零改写）：%s", added)
+    return added
+
+
 def _read_schema_version(conn: sqlite3.Connection) -> int:
     try:
         row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
@@ -300,11 +364,12 @@ def _verify_or_die(conn: sqlite3.Connection) -> None:
     missing_tables = REQUIRED_TABLES - tables
     missing_indexes = REQUIRED_INDEXES - indexes
     missing_triggers = REQUIRED_TRIGGERS - triggers
-    if missing_tables or missing_indexes or missing_triggers:
+    missing_columns = REQUIRED_PLANE_COLUMNS - _table_columns(conn, "planes")
+    if missing_tables or missing_indexes or missing_triggers or missing_columns:
         raise RuntimeError(
             "数据库结构不完整，可能被手工改过："
             f"缺表={sorted(missing_tables)} 缺索引={sorted(missing_indexes)} "
-            f"缺触发器={sorted(missing_triggers)}"
+            f"缺触发器={sorted(missing_triggers)} 缺列={sorted(missing_columns)}"
         )
 
     quick = conn.execute("PRAGMA quick_check").fetchone()
@@ -336,6 +401,7 @@ def init_db() -> None:
 
         schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
         conn.executescript(schema_sql)  # 全语句幂等（CREATE IF NOT EXISTS / INSERT OR IGNORE）
+        _ensure_plane_columns(conn)     # v2 纯加列：老库幂等补列（新库 schema.sql 已建好）
         _apply_migrations(conn)
         _ensure_meta_seed(conn)
         _verify_or_die(conn)
@@ -445,6 +511,8 @@ def schema_version(conn: sqlite3.Connection | None = None) -> int:
 __all__ = [
     "LATEST_SCHEMA_VERSION",
     "MIGRATIONS",
+    "PLANES_V2_COLUMNS",
+    "REQUIRED_PLANE_COLUMNS",
     "SCHEMA_PATH",
     "SCHEMA_VERSION",
     "WRITE_LOCK",

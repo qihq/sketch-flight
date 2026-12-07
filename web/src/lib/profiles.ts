@@ -16,7 +16,14 @@ import * as db from './db'
 import { isOnline } from './env'
 import { uuidv4 } from './id'
 import { getSettings, setProfileId } from './settings'
-import type { LocalPlane, Profile, ProfileCreateInput, ProfilePatch, SoundKind } from '../types'
+import type {
+  FlightStyle,
+  LocalPlane,
+  Profile,
+  ProfileCreateInput,
+  ProfilePatch,
+  SoundKind,
+} from '../types'
 
 // ============================================================================
 // 常量与校验（SPEC BR-07 / BR-09）
@@ -394,13 +401,35 @@ interface SampleSeed {
   name: string
   trailColor: string
   soundKind: SoundKind
+  /** v2 飞行风格：3 架示例分别展示 prop / rocket / balloon（jet 是缺省值） */
+  flightStyle: FlightStyle
+  /** v2 拉烟主色：与 trailColor 一致，展示「画作主色 → 拉烟」联动 */
+  contrailColor: string
 }
 
-/** SPEC FR-34 固定的 3 架示例。 */
+/** SPEC FR-34 固定的 3 架示例（v2：风格/拉烟色各不相同，开箱即可看到新能力）。 */
 export const SAMPLE_PLANES: readonly SampleSeed[] = Object.freeze([
-  { name: '红蜻蜓号', trailColor: '#ef4444', soundKind: 'jet' },
-  { name: '彩虹火箭号', trailColor: '#a855f7', soundKind: 'prop' },
-  { name: '薄荷鲸鱼艇', trailColor: '#34d399', soundKind: 'magic' },
+  {
+    name: '红蜻蜓号',
+    trailColor: '#ef4444',
+    soundKind: 'jet',
+    flightStyle: 'prop',
+    contrailColor: '#ef4444',
+  },
+  {
+    name: '彩虹火箭号',
+    trailColor: '#a855f7',
+    soundKind: 'prop',
+    flightStyle: 'rocket',
+    contrailColor: '#a855f7',
+  },
+  {
+    name: '薄荷鲸鱼艇',
+    trailColor: '#34d399',
+    soundKind: 'magic',
+    flightStyle: 'balloon',
+    contrailColor: '#34d399',
+  },
 ])
 
 /**
@@ -426,6 +455,9 @@ export async function seedSamplePlanes(profileId: string): Promise<LocalPlane[]>
       name: sample.name,
       trailColor: sample.trailColor,
       soundKind: sample.soundKind,
+      // v2：示例飞机也带风格与拉烟主色（纯本地行，不入 outbox）
+      flightStyle: sample.flightStyle,
+      contrailColor: sample.contrailColor,
       // 首架默认在天空巡航，其余停机坪
       isActive: index === 0,
       isSample: true,

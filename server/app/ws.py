@@ -36,6 +36,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from .config import settings
 from .errors import ERROR_TABLE
+from .models import DEFAULT_FLIGHT_STYLE
 
 logger = logging.getLogger("sketch_flight.ws")
 
@@ -65,6 +66,13 @@ CLOSE_IDLE = 1001                # 空闲超时
 
 VALID_ROLES: frozenset[str] = frozenset({"creator", "screen"})
 _DEFAULT_ROLE = "creator"
+
+#: v2：``launch`` / ``plane_restore`` 事件 ``payload.plane`` 的缺省补齐值。
+#: 服务端实体统一 snake_case（CONTRACT §B.1），故键名与 DB 列一致；只补缺、不覆盖。
+LAUNCH_PLANE_V2_DEFAULTS: dict[str, Any] = {
+    "flight_style": DEFAULT_FLIGHT_STYLE,
+    "contrail_color": "",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -141,6 +149,20 @@ def _frame(
 
 def _error_frame(code: str, message: str | None = None) -> dict[str, Any]:
     return _frame("error", {"code": code, "message": message or _default_message(code)})
+
+
+def launch_plane_payload(plane: dict[str, Any]) -> dict[str, Any]:
+    """``launch`` / ``plane_restore`` 事件 ``payload.plane`` 的 v2 透传封装。
+
+    * 既有键**原样保留**：事件 payload 是宽松透传，不裁剪、不改名、不改写颜色大小写；
+    * 只给缺失的 v2 两字段 ``flight_style`` / ``contrail_color`` 补默认值，
+      让混合版本（老客户端发的事件 / 新大屏）也能拿到确定形状；
+    * 纯函数、不抛错（``plane`` 由调用方保证是 dict）。
+    """
+    data = dict(plane)
+    for key, default in LAUNCH_PLANE_V2_DEFAULTS.items():
+        data.setdefault(key, default)
+    return data
 
 
 async def _safe_close(websocket: WebSocket, code: int) -> None:
@@ -482,10 +504,14 @@ class SkyHub:
         source_client_id: str | None = None,
         theme: str | None = None,
     ) -> int:
-        """便捷封装：``launch`` 事件（payload.plane = 完整 LaunchPlane）。"""
+        """便捷封装：``launch`` 事件（payload.plane = 完整 LaunchPlane）。
+
+        v2：``payload.plane`` 用 :func:`launch_plane_payload` 透传
+        ``flight_style`` / ``contrail_color``（缺省补 ``'jet'`` / ``''``）。
+        """
         payload: dict[str, Any] = {
             "type": "launch",
-            "plane": plane,
+            "plane": launch_plane_payload(plane),
             "theme": theme or str(plane.get("theme") or "day"),
         }
         return await self.broadcast_event(
@@ -992,6 +1018,7 @@ __all__ = [
     "broadcast_plane",
     "broadcast_remove",
     "broadcast_theme",
+    "launch_plane_payload",
     "sky_endpoint",
     "SkyHub",
     "Connection",

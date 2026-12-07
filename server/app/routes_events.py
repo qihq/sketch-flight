@@ -5,6 +5,9 @@
   2. ``insert_event`` 幂等落库（``UNIQUE(event_id)``）→ 已存在则 **200**
      ``{"duplicate": true}`` 且 **不二次广播**；
   3. 先提交（上一步已 COMMIT），再广播 ``event`` 帧（排除 sender，B-01）；
+  3b. v2：``launch`` / ``plane_restore`` 广播前用 DB 权威数据补全 ``payload.plane``
+     （``sprite_url`` / ``audio_url`` 等，客户端不知道 media URL）；**第 2 步落库的
+     payload 仍是客户端原文**，审计语义不变；
   4. 广播成功数回写 ``events.broadcast_count``（审计用，失败不影响 202）；
   5. 新事件 → **202** ``{"accepted": true}``。
 
@@ -37,6 +40,20 @@ router = APIRouter(tags=["events"])
 
 #: WS 帧协议版本（CONTRACT §C.6.2）
 WS_PROTOCOL_VERSION = 1
+
+#: v2 enrichment 作用的事件类型：这两类事件的 ``payload.plane`` 在广播前用 DB 权威值补全
+PLANE_BROADCAST_EVENT_TYPES: frozenset[str] = frozenset({"launch", "plane_restore"})
+
+#: 广播时用服务端 DB 行覆盖 ``payload.plane`` 的字段（服务端实体 snake_case，CONTRACT §B.1）
+PLANE_AUTHORITATIVE_FIELDS: tuple[str, ...] = (
+    "id",
+    "name",
+    "trail_color",
+    "sound_kind",
+    "profile_id",
+    "flight_style",
+    "contrail_color",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -93,6 +110,97 @@ def build_event_frame(body: models.EventCreate, source_client_id: str | None) ->
         "source_client_id": source_client_id,
         "payload": body.payload,
     }
+
+
+# ---------------------------------------------------------------------------
+# v2：launch / plane_restore 广播前的 payload.plane enrichment
+#
+# 背景：客户端只知道自己本地的飞机对象，不知道服务端 media URL；/screen 要按
+# 「谁刚起飞、用什么精灵/录音、什么飞行风格」入场，必须由服务端在广播前用 DB
+# 权威数据补全。落库的 events.payload_json 保持客户端原文（审计语义不变）。
+# ---------------------------------------------------------------------------
+def _event_plane_id(body: models.EventCreate) -> str | None:
+    """取 enrichment 的目标飞机 id：顶层 ``plane_id`` 优先，回退 ``payload.plane.id``。"""
+    if body.plane_id:
+        return body.plane_id
+    raw_plane = body.payload.get("plane")
+    if isinstance(raw_plane, dict):
+        raw_id = raw_plane.get("id")
+        if isinstance(raw_id, str) and raw_id.strip():
+            return raw_id.strip()
+    return None
+
+
+def _asset_url_by_kind(assets: list[dict[str, Any]], kind: str) -> str | None:
+    """取某类素材的 ``/media/...`` URL（每飞机每类至多 1 条未删素材；无则 None）。"""
+    for asset in assets:
+        if asset.get("kind") == kind:
+            url = asset.get("url")
+            return str(url) if url else None
+    return None
+
+
+def _enriched_plane_payload(
+    payload: dict[str, Any],
+    plane: dict[str, Any],
+    assets: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """用服务端权威数据补全 ``payload.plane``（纯函数；不修改入参）。
+
+    * 权威字段：:data:`PLANE_AUTHORITATIVE_FIELDS`（覆盖客户端旧值）；
+    * ``sprite_url``：kind=sprite 的 ``/media/...``，无素材 → ``""``；
+    * ``audio_url``：kind=audio 的 ``/media/...``，无素材 → **省略该键**
+      （对齐前端 ``LaunchPlanePayload.audioUrl?: string`` 的可选语义）；
+    * 客户端 payload / plane 里的其它键（如 ``theme``、扩展字段）原样保留。
+    """
+    enriched = dict(payload)
+    raw_plane = payload.get("plane")
+    plane_payload: dict[str, Any] = dict(raw_plane) if isinstance(raw_plane, dict) else {}
+
+    for field in PLANE_AUTHORITATIVE_FIELDS:
+        value = plane.get(field)
+        if value is not None:
+            plane_payload[field] = value
+
+    sprite_url = _asset_url_by_kind(assets, "sprite")
+    plane_payload["sprite_url"] = sprite_url or ""
+
+    audio_url = _asset_url_by_kind(assets, "audio")
+    if audio_url:
+        plane_payload["audio_url"] = audio_url
+    else:
+        plane_payload.pop("audio_url", None)
+
+    enriched["plane"] = plane_payload
+    return enriched
+
+
+async def _enrich_event_payload(body: models.EventCreate) -> dict[str, Any]:
+    """广播前 enrichment 入口：不满足条件 / 飞机不存在或已删 / 读库失败 → 原样透传。
+
+    绝不影响 202：任何异常都只记日志并降级为「客户端原文广播」。
+    """
+    payload = body.payload
+    if body.type not in PLANE_BROADCAST_EVENT_TYPES:
+        return payload
+    inner_type = payload.get("type")
+    if inner_type is not None and str(inner_type) != body.type:
+        return payload  # 防御：EventCreate 已拒绝该情况，这里再兜一层
+    plane_id = _event_plane_id(body)
+    if not plane_id:
+        return payload
+    try:
+        plane = await db.run_read(repository.get_plane, plane_id, include_deleted=True)
+        if plane is None or plane.get("deleted_at") is not None:
+            return payload  # 不存在 / 已进回收站：不 enrichment，原样透传
+        assets = await db.run_read(repository.list_assets, plane_id)
+    except Exception:  # pragma: no cover - 读库异常不得吞掉事件广播/202
+        logger.exception(
+            "launch/plane_restore enrichment 读库失败，降级为原样广播 event_id=%s",
+            body.event_id,
+        )
+        return payload
+    return _enriched_plane_payload(payload, plane, assets)
 
 
 async def _broadcast_event(
@@ -157,6 +265,9 @@ async def create_event(
 
     # 先提交（上面事务已 COMMIT）后广播；广播失败不影响 202
     frame = build_event_frame(body, source_client_id)
+    # v2：launch / plane_restore 广播前用 DB 权威数据补全 payload.plane
+    # （落库的 events.payload_json 已在上面事务里定格为客户端原文，审计不受影响）
+    frame["payload"] = await _enrich_event_payload(body)
     sent = await _broadcast_event(request, frame, source_client_id)
 
     # 回写实际推送连接数（审计 B-01；不是 202 的必要条件）

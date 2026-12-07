@@ -19,6 +19,7 @@ import type {
   PlaneSyncState,
   Profile,
 } from '../types'
+import { normalizeContrailColor, normalizeFlightStyle } from './api'
 import { assetKey, peekClientId } from './id'
 import type { AppSettings } from './settings'
 import { registerSettingsDb } from './settings'
@@ -314,14 +315,30 @@ export async function deleteProfileLocal(id: string): Promise<void> {
 // planes
 // ============================================================================
 
+/**
+ * 归一化 planes 记录（v2）：老版本 IndexedDB 里已存在的记录没有
+ * `flightStyle` / `contrailColor`，读出来是 undefined 会破坏 UI 与 outbox 重放；
+ * 这里在**读、写、局部合并**三处统一补齐默认值（'jet' / ''），老库打开零迁移成本。
+ */
+function normalizePlaneRecord(plane: LocalPlane): LocalPlane {
+  return {
+    ...plane,
+    flightStyle: normalizeFlightStyle(plane.flightStyle),
+    contrailColor: normalizeContrailColor(plane.contrailColor),
+  }
+}
+
 export async function putPlane(plane: LocalPlane): Promise<void> {
-  await withStore('planes', 'readwrite', (store) => requestToPromise(store.put(plane), '保存飞机失败'))
+  await withStore('planes', 'readwrite', (store) =>
+    requestToPromise(store.put(normalizePlaneRecord(plane)), '保存飞机失败'),
+  )
 }
 
 export async function getPlane(id: string): Promise<LocalPlane | undefined> {
-  return withStore('planes', 'readonly', (store) =>
+  const row = await withStore('planes', 'readonly', (store) =>
     requestToPromise<LocalPlane | undefined>(store.get(id) as IDBRequest<LocalPlane | undefined>, '读取飞机失败'),
   )
+  return row === undefined ? undefined : normalizePlaneRecord(row)
 }
 
 /** 局部更新（同一事务内读改写，避免 flush 与 UI 写入互相覆盖）；返回更新后的记录。 */
@@ -341,7 +358,8 @@ export function patchPlaneLocal(
             resolve(undefined)
             return
           }
-          const next: LocalPlane = { ...prev, ...patch, id: prev.id }
+          // v2：merge 后再归一化，patch 里带 flightStyle/contrailColor 时原样生效
+          const next: LocalPlane = normalizePlaneRecord({ ...prev, ...patch, id: prev.id })
           const putReq = store.put(next)
           putReq.onsuccess = () => resolve(next)
           putReq.onerror = () => reject(normalizeError(putReq.error, '更新飞机本地记录失败'))
@@ -365,17 +383,18 @@ export async function listPlanesByProfile(
     )
   })
   const visible = opts?.includeDeleted === true ? rows : rows.filter((row) => row.deletedAt === null)
-  return visible.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  return visible.map(normalizePlaneRecord).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
 }
 
 export async function listPlanesBySyncState(state: PlaneSyncState): Promise<LocalPlane[]> {
-  return withStore('planes', 'readonly', (store) => {
+  const rows = await withStore('planes', 'readonly', (store) => {
     const index = store.index('by_sync_state')
     return requestToPromise<LocalPlane[]>(
       index.getAll(state) as IDBRequest<LocalPlane[]>,
       '读取待同步飞机失败',
     )
   })
+  return rows.map(normalizePlaneRecord)
 }
 
 export async function setPlaneSyncState(id: string, state: PlaneSyncState): Promise<void> {

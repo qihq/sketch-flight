@@ -168,13 +168,22 @@ export function pickLwwWinner(local: LocalPlane, server: Plane): 'local' | 'serv
 /**
  * 整行 LWW 合并（§D.4；不做字段级 merge）。
  * 服务端胜时保留本地专有字段（rotation / flipH / muted / isSample），避免校准结果丢失。
+ * v2：`flightStyle` / `contrailColor` 随整行走 LWW；缺省值由 api.ts 归一（老服务端 → 'jet'/''），
+ * 这里再显式归一一次，防止旧 IndexedDB 记录里的 undefined 漏进合并结果。
  */
 export function mergePlane(local: LocalPlane, server: Plane): LocalPlane {
   if (pickLwwWinner(local, server) === 'local') {
-    return { ...local }
+    return {
+      ...local,
+      flightStyle: api.normalizeFlightStyle(local.flightStyle),
+      contrailColor: api.normalizeContrailColor(local.contrailColor),
+    }
   }
   return {
     ...server,
+    // v2：两字段属于服务端字段，服务端胜时以服务端为准（老服务端缺字段时 api 已补默认值）
+    flightStyle: api.normalizeFlightStyle(server.flightStyle),
+    contrailColor: api.normalizeContrailColor(server.contrailColor),
     isSample: local.isSample,
     rotation: local.rotation,
     flipH: local.flipH,
@@ -807,6 +816,9 @@ export class SyncEngine {
       name: plane.name,
       trailColor: plane.trailColor,
       soundKind: plane.soundKind,
+      // v2：离线队列里快照下来的两字段必须原样补发（断网发射 → 联网补同步不丢）
+      flightStyle: plane.flightStyle,
+      contrailColor: plane.contrailColor,
       isActive: plane.isActive,
       createdAt: plane.createdAt,
       updatedAt: plane.updatedAt,
@@ -836,6 +848,8 @@ export class SyncEngine {
     }
     const local = await db.getPlane(op.planeId)
     const version = op.baseVersion ?? local?.version ?? 1
+    // 坑位说明：op.payload.patch 是 PlanePatch，v2 的 flightStyle/contrailColor 已随
+    // outbox 快照保存，api.patchPlane 负责 wire 编码（含空串「清空」语义），此处无需再挑字段。
     const remote = await api.patchPlane(op.planeId, op.payload.patch, version)
     await db.patchPlaneLocal(op.planeId, { version: remote.version, syncState: 'synced' })
   }

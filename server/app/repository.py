@@ -50,8 +50,8 @@ MEDIA_URL_PREFIX = "/media/"
 
 PROFILE_COLUMNS = "id, name, color, avatar, sort, version, deleted_at, created_at, updated_at"
 PLANE_COLUMNS = (
-    "id, client_id, profile_id, name, trail_color, sound_kind, active, is_sample, "
-    "version, deleted_at, created_at, updated_at"
+    "id, client_id, profile_id, name, trail_color, sound_kind, flight_style, "
+    "contrail_color, active, is_sample, version, deleted_at, created_at, updated_at"
 )
 ASSET_COLUMNS = "id, plane_id, kind, path, bytes, sha256, mime, deleted_at, created_at"
 EVENT_COLUMNS = (
@@ -461,6 +461,8 @@ def upsert_plane(
     created_at: str,
     updated_at: str,
     now: str,
+    flight_style: str = "jet",
+    contrail_color: str = "",
 ) -> tuple[dict[str, Any], bool]:
     """幂等 upsert（CONTRACT §C.7.2）：返回 ``(plane, created)``。
 
@@ -468,6 +470,9 @@ def upsert_plane(
           → ③ ``INSERT ... ON CONFLICT(client_id) DO NOTHING``
           → ④ 无论插没插都按 ``client_id`` 查回权威行。
     ``created=False`` 时**不修改**已有行（B-06），已软删的同 client_id 也原样返回（B-13）。
+
+    v2：``flight_style`` / ``contrail_color`` 带缺省值（老脚本/老调用方不传时落
+    ``'jet'`` / ``''``），颜色落库前统一小写（同 ``trail_color``）。
     """
     profile = conn.execute(
         "SELECT deleted_at FROM profiles WHERE id = ?", (profile_id,)
@@ -485,8 +490,9 @@ def upsert_plane(
     try:
         cursor = conn.execute(
             "INSERT INTO planes (id, client_id, profile_id, name, trail_color, sound_kind, "
-            "active, is_sample, created_at, updated_at, deleted_at, version) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, 1) "
+            "flight_style, contrail_color, active, is_sample, created_at, updated_at, "
+            "deleted_at, version) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, 1) "
             "ON CONFLICT(client_id) DO NOTHING",
             (
                 id,
@@ -495,6 +501,8 @@ def upsert_plane(
                 name,
                 _color(trail_color),
                 sound_kind,
+                flight_style,
+                _color(contrail_color) or "",
                 int(active),
                 created_value,
                 updated_value,
@@ -527,6 +535,8 @@ def patch_plane(
     * ``client_updated_at``（可选）先做 LWW：服务端更新 → 直接 409 STALE_VERSION。
     * 命中 0 行分类：无行 404 PLANE_NOT_FOUND / 墓碑 410 PLANE_DELETED / 版本不符 409 STALE_VERSION。
     * ``updated_at`` 一律写服务端 ``now``（客户端值只参与 LWW，不落库）。
+    * ``patch`` 只允许 name/trail_color/sound_kind/flight_style/contrail_color/active
+      （None 表示不改，COALESCE 语义；``contrail_color=''`` 是显式清空，不是 None）。
     """
     if client_updated_at:
         current = conn.execute(
@@ -541,6 +551,8 @@ def patch_plane(
         "name = COALESCE(?, name), "
         "trail_color = COALESCE(?, trail_color), "
         "sound_kind = COALESCE(?, sound_kind), "
+        "flight_style = COALESCE(?, flight_style), "
+        "contrail_color = COALESCE(?, contrail_color), "
         "active = COALESCE(?, active), "
         "updated_at = ?, "
         "version = version + 1 "
@@ -549,6 +561,8 @@ def patch_plane(
             patch.get("name"),
             _color(patch.get("trail_color")),
             patch.get("sound_kind"),
+            patch.get("flight_style"),
+            _color(patch.get("contrail_color")),
             patch.get("active"),
             now,
             plane_id,

@@ -14,6 +14,8 @@
   * 颜色 ``^#[0-9a-fA-F]{6}$``，入库统一小写（schema.sql 注释：应用层统一小写）。
   * avatar 按 UTF-8 字节数 1..8（schema CHECK 同口径）。
   * ``sound_kind`` 未知值回退 ``jet``（SPEC §边界 Case，不报错）。
+  * v2：``flight_style`` 是 4 值 ``Literal``（未知值 → 400 INVALID_REQUEST）；
+    ``contrail_color`` 允许空串（未提取）或 ``#RRGGBB``，合法色统一小写入库。
   * ``event.type`` 6 种固定；``payload.type`` 若出现必须与 ``type`` 一致（C.7.5）。
   * **413 PAYLOAD_TOO_LARGE 不进模型**：Pydantic 校验失败只会走 errors.py 的
     RequestValidationError → 400 INVALID_REQUEST（全局处理器如此）。事件 payload 的
@@ -45,11 +47,18 @@ AVATAR_MIN_BYTES = 1
 AVATAR_MAX_BYTES = 8
 DEFAULT_AVATAR = "🙂"
 DEFAULT_SOUND_KIND = "jet"
+#: v2 飞行风格缺省值（老数据 / 老客户端不传时使用，SPEC v2 §4.1）
+DEFAULT_FLIGHT_STYLE = "jet"
 
 COLOR_PATTERN = r"^#[0-9a-fA-F]{6}$"
 COLOR_RE = re.compile(COLOR_PATTERN)
+#: v2 拉烟主色：允许空串（未提取，回退 trail_color）或 ``#RRGGBB``
+CONTRAIL_COLOR_PATTERN = r"^(?:#[0-9a-fA-F]{6})?$"
+CONTRAIL_COLOR_RE = re.compile(CONTRAIL_COLOR_PATTERN)
 
 SOUND_KINDS: tuple[str, ...] = ("jet", "prop", "magic", "recorded")
+#: v2 飞行风格白名单（与 schema.sql 的 CHECK 同口径）
+FLIGHT_STYLES: tuple[str, ...] = ("jet", "prop", "rocket", "balloon")
 ASSET_KINDS: tuple[str, ...] = ("sprite", "original", "audio")
 EVENT_TYPES: tuple[str, ...] = (
     "launch",
@@ -78,6 +87,7 @@ NAME_FORBIDDEN_RANGES: Final[tuple[tuple[int, int], ...]] = (
 NAME_INVALID_MESSAGE: Final[str] = "名字里有不支持的字符"
 
 SoundKind = Literal["jet", "prop", "magic", "recorded"]
+FlightStyle = Literal["jet", "prop", "rocket", "balloon"]
 AssetKind = Literal["sprite", "original", "audio"]
 EventType = Literal[
     "launch",
@@ -147,6 +157,21 @@ def validate_color(value: str) -> str:
     """``^#[0-9a-fA-F]{6}$``；统一小写入库。"""
     if not isinstance(value, str) or COLOR_RE.match(value) is None:
         raise ValueError("颜色必须是 #RRGGBB")
+    return value.lower()
+
+
+def validate_contrail_color(value: str) -> str:
+    """v2 拉烟主色：空串（未提取）或 ``^#[0-9a-fA-F]{6}$``；合法颜色统一小写入库。
+
+    与 ``validate_color`` 的区别只在于「允许空串」——空串表示画作主色尚未提取，
+    前端回退用 ``trail_color``；非法值仍抛 ``ValueError``（→ 400 INVALID_REQUEST）。
+    """
+    if not isinstance(value, str):
+        raise ValueError("拉烟主色必须是字符串")
+    if value == "":
+        return ""
+    if COLOR_RE.match(value) is None:
+        raise ValueError("拉烟主色必须是空串或 #RRGGBB")
     return value.lower()
 
 
@@ -309,6 +334,9 @@ class PlaneCreate(_RequestModel):
     name: str
     trail_color: str
     sound_kind: SoundKind = DEFAULT_SOUND_KIND  # type: ignore[assignment]
+    # v2（向下兼容）：老客户端不传 → 'jet' / ''（SPEC v2 §4.1 / §4.2）
+    flight_style: FlightStyle = "jet"
+    contrail_color: str = ""
     active: Bit = 1
     created_at: str | None = None
     updated_at: str | None = None
@@ -332,6 +360,11 @@ class PlaneCreate(_RequestModel):
     @classmethod
     def _check_sound_kind(cls, value: Any) -> str:
         return normalize_sound_kind(value)
+
+    @field_validator("contrail_color")
+    @classmethod
+    def _check_contrail_color(cls, value: str) -> str:
+        return validate_contrail_color(value)
 
     @field_validator("created_at", "updated_at")
     @classmethod
@@ -361,6 +394,9 @@ class PlanePatch(_RequestModel):
     name: str | None = None
     trail_color: str | None = None
     sound_kind: SoundKind | None = None
+    # v2：两字段可更新；contrail_color 显式传 '' 表示清空（COALESCE 下 '' 不是 NULL）
+    flight_style: FlightStyle | None = None
+    contrail_color: str | None = None
     active: Bit | None = None
     updated_at: str | None = None  # 只参与 LWW 比较，服务端不落库
 
@@ -379,6 +415,11 @@ class PlanePatch(_RequestModel):
     def _check_sound_kind(cls, value: Any) -> Any:
         return None if value is None else normalize_sound_kind(value)
 
+    @field_validator("contrail_color")
+    @classmethod
+    def _check_contrail_color(cls, value: str | None) -> str | None:
+        return None if value is None else validate_contrail_color(value)
+
     @field_validator("updated_at")
     @classmethod
     def _check_ts(cls, value: str | None) -> str | None:
@@ -390,6 +431,8 @@ class PlanePatch(_RequestModel):
             self.name is None
             and self.trail_color is None
             and self.sound_kind is None
+            and self.flight_style is None
+            and self.contrail_color is None
             and self.active is None
             and self.updated_at is None
         ):
@@ -412,6 +455,9 @@ class PlaneOut(_ResponseModel):
     name: str
     trail_color: str
     sound_kind: str
+    # v2：老库/老记录缺列时回退默认值（响应模型 extra="ignore" 的向下兼容策略）
+    flight_style: FlightStyle = "jet"
+    contrail_color: str = ""
     active: Bit = 1  # type: ignore[assignment]
     is_sample: Bit = 0  # type: ignore[assignment]
     version: int = 1
@@ -569,9 +615,12 @@ __all__ = [
     "ASSET_KINDS",
     "AVATAR_MAX_BYTES",
     "COLOR_PATTERN",
+    "CONTRAIL_COLOR_PATTERN",
     "DEFAULT_AVATAR",
+    "DEFAULT_FLIGHT_STYLE",
     "DEFAULT_SOUND_KIND",
     "EVENT_TYPES",
+    "FLIGHT_STYLES",
     "MAX_EVENT_PAYLOAD_BYTES",
     "MAX_EVENT_PAYLOAD_CHARS",
     "MAX_SORT",
@@ -582,6 +631,7 @@ __all__ = [
     "AssetKind",
     "Bit",
     "EventType",
+    "FlightStyle",
     "SoundKind",
     # 校验原语
     "normalize_iso_timestamp",
@@ -590,6 +640,7 @@ __all__ = [
     "parse_request",
     "validate_avatar",
     "validate_color",
+    "validate_contrail_color",
     "validate_name",
     "validate_plane_name",
     "validate_profile_name",
