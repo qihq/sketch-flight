@@ -1,7 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { initPwa } from './pwa'
 import './index.css'
+
+// Service Worker：注册 + 周期检查更新 + 「有新版本」提示（v2.0.1 修复旧缓存问题）
+initPwa()
 
 // 应用入口：挂载根组件
 const container = document.getElementById('root')

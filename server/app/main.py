@@ -293,7 +293,7 @@ async def api_health() -> models.HealthOut:
 
 @app.get("/api/version", response_model=models.VersionOut, tags=["system"])
 async def api_version() -> models.VersionOut:
-    """§C.2.2：``{"version":"2.0.0","api_version":"1"}``。"""
+    """§C.2.2：``{"version":"2.0.1","api_version":"1"}``。"""
     return models.VersionOut(version=settings.version, api_version=settings.api_version)
 
 

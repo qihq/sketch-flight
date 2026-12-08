@@ -2,6 +2,29 @@
 
 遵循语义化版本。日期为 UTC+8。
 
+## v2.0.1 — 2026-12-08
+
+修复「手机 / 已安装 PWA 升级后仍显示旧版本」，并补上版本可观测性。
+
+### 修复
+
+- **SW 更新链路**：注册逻辑从构建时注入的 `registerSW.js` 收归 [web/src/pwa.ts](../web/src/pwa.ts)（`injectRegister: null`，全站单一注册点）；每 60 秒（页面可见时）与回前台时主动 `registration.update()`；监听 `controllerchange`；同时用 `/api/version` 与构建版本 `__APP_VERSION__` 比对兜底——任一命中都会在天空界面显示「✨ 发现新版本 vX，点这里更新」，点击后启用新 SW 并刷新。
+- **升级自动刷新旧页面**：新增 [web/public/sw-extra.js](../web/public/sw-extra.js)（`workbox.importScripts` 注入）。新版本 SW 接管（activate）时先 `clients.claim()`，再对受旧 SW 控制的窗口 `WindowClient.navigate()` 重新加载；首次安装不刷新。这样已安装旧版 PWA 的设备**下次打开即自动回到最新界面**，无需用户清缓存。
+- **静态缓存头**：`sw.js` / `sw-extra.js` / `registerSW.js` / `index.html` / `manifest.webmanifest` / `workbox-*.js` 改为 `Cache-Control: no-store, max-age=0`，`sw.js` 增加 `Service-Worker-Allowed: /`，避免入口文件被长缓存钉住（[server/app/static.py](../server/app/static.py)）。
+- **版本可见**：天空 HUD 左上胶囊新增当前构建版本号（如 `v2.0.1`），家长可一眼确认设备是否已更新。
+- **升级提示**：已安装旧 PWA / 旧缓存的手机，关闭重开一次（必要时两次）即可看到新版本；仍不行时删除主屏图标重新「添加到主屏」，或清除该站点数据。
+
+### 已验证
+
+- `tsc --noEmit` 0 error；`vite build` 成功（产物哈希与 SW 预缓存 revision 随版本更新）。
+- `pytest` 99 passed（版本断言同步 2.0.1）。
+- 本地真浏览器：新构建正常注册 SW、HUD 显示 `v2.0.1`；模拟「服务端版本 ≠ 构建版本」时出现更新横幅并可点击刷新；0 console error。
+- NAS 实机：升级 v2.0.1 后 `/api/health` 返回 `2.0.1`，老数据零丢失。
+
+### 升级说明
+
+- 这是 PWA 缓存机制的修复；**已安装旧版的设备第一次打开仍可能看到旧界面**，关掉再打开一次即可（新 SW 需要一次导航才能接手）。之后所有升级都会自动提示。
+
 ## v2.0.0 — 2026-12-07
 
 家庭游玩粘性升级：**画室进阶 · 纸画去底精修 · 飞行玩法升级**。技术栈与「单容器、无外部 AI、离线优先」约束不变；数据库/接口向下兼容（老库自动补列，老记录取默认值）。

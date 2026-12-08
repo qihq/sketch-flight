@@ -42,6 +42,8 @@ export interface SkyHudExtraProps extends SkyHudProps {
   /** 中胶囊 `aria-controls` 指向的画布 id */
   canvasId?: string
   className?: string
+  /** 当前构建版本（如 2.0.1；显示在左胶囊，便于家长确认是否已更新） */
+  appVersion?: string
 }
 
 export function SkyHud(props: SkyHudExtraProps): React.ReactElement {
@@ -62,6 +64,7 @@ export function SkyHud(props: SkyHudExtraProps): React.ReactElement {
     onSwitchProfile,
     canvasId,
     className,
+    appVersion,
   } = props
 
   const theme = SKY_THEMES[themeId] ?? SKY_THEMES.day
@@ -90,6 +93,15 @@ export function SkyHud(props: SkyHudExtraProps): React.ReactElement {
           {role === 'screen' && (
             <span className="whitespace-nowrap rounded-chip bg-[color:var(--warn-bg)] px-1.5 text-meta font-bold text-[color:var(--warn-fg)]">
               大屏只读
+            </span>
+          )}
+          {typeof appVersion === 'string' && appVersion.length > 0 && (
+            <span
+              data-testid="app-version"
+              title={`当前版本 v${appVersion}`}
+              className="whitespace-nowrap rounded-chip bg-white/60 px-1.5 text-[10px] font-extrabold leading-4 text-[color:var(--ink-soft)]"
+            >
+              v{appVersion}
             </span>
           )}
           {onSwitchProfile !== undefined ? (

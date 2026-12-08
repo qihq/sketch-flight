@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -11,12 +12,24 @@ import { VitePWA } from 'vite-plugin-pwa'
 // - `@/` 别名 → web/src/（与 tsconfig.json 的 paths 必须同时配置，见 CONTRACT §B.0）。
 const srcDir = fileURLToPath(new URL('./src', import.meta.url))
 
+/** 构建版本号（来自 package.json；运行期用于「版本砖 / 新版本提示」比对）。 */
+const pkg = JSON.parse(
+  readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
+) as { version: string }
+
 export default defineConfig({
+  define: {
+    // 只注入版本号字符串（不要整包注入），供 pwa.ts / SkyHud 使用
+    __APP_VERSION__: JSON.stringify(pkg.version),
+  },
   plugins: [
     react(),
     VitePWA({
       // 新版本 SW 就绪后自动接管，避免家庭设备长期停留在旧版本
       registerType: 'autoUpdate',
+      // 注册交给 web/src/pwa.ts（virtual:pwa-register）：它负责周期检查更新、
+      // 版本比对与「发现新版本」提示；这里关闭自动注入的 registerSW.js，避免双注册。
+      injectRegister: null,
       includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png'],
       manifest: {
         id: '/',
@@ -54,6 +67,11 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: '/index.html',
         cleanupOutdatedCaches: true,
+        // autoUpdate 语义：新 SW 立即接管已打开页面（页面侧再提示刷新）
+        skipWaiting: true,
+        clientsClaim: true,
+        // v2.0.1：升级接管后强制刷新已受旧 SW 控制的窗口，解决「更新了但界面还是旧版」
+        importScripts: ['/sw-extra.js'],
         // 后端接口 / 媒体 / WS 不进 SPA fallback，也不预缓存
         navigateFallbackDenylist: [/^\/api/, /^\/media/, /^\/ws/],
       },

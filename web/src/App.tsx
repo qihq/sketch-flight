@@ -52,6 +52,7 @@ import {
   subscribeSettings,
 } from './lib/settings'
 import { playEngine, setMuted as setAudioMuted } from './lib/audio'
+import { applyUpdate, getPwaState, subscribePwa } from './pwa'
 import { Modal, OfflineBadge, ToastHost, pushToast } from './ui'
 import { SkyScreen } from './sky/SkyScreen'
 import { ScreenView } from './screen/ScreenView'
@@ -164,6 +165,8 @@ export default function App(): ReactElement {
   // ---- 全局设置（localStorage 镜像 + IDB 异步覆盖） ----
   const settings = useSyncExternalStore(subscribeSettings, getSettingsSnapshot, getSettingsSnapshot)
   const online = useSyncExternalStore(subscribeEnv, isOnline, () => true)
+  // ---- PWA 版本状态：SW 更新 / 服务端版本不一致时提示「点这里更新」 ----
+  const pwa = useSyncExternalStore(subscribePwa, getPwaState, getPwaState)
 
   // ---- SyncEngine（唯一事实源；生命周期见下方 effect） ----
   const [syncEngine] = useState<SyncEngine>(() => new SyncEngine())
@@ -1035,6 +1038,26 @@ export default function App(): ReactElement {
           />
         </>
       )}
+
+      {/* v2.0.1：发现新版本（SW 已更新 / 服务端版本比当前构建新）→ 一键刷新。
+          只在天空主界面提示，避免打断作画；大屏端不提示。 */}
+      {ready && pwa.updateAvailable && !studioOpen && !launchOpen && !hangarOpen && !profileSwitchOpen ? (
+        <div className="pointer-events-none fixed inset-x-0 top-0 z-40 flex justify-center px-3 pt-[calc(var(--safe-top)+8px)]">
+          <button
+            type="button"
+            data-testid="app-update-banner"
+            onClick={() => applyUpdate()}
+            className="pointer-events-auto flex min-h-[44px] max-w-full items-center gap-2 rounded-pill border border-white/70 bg-white/95 px-4 py-2 text-[15px] font-extrabold text-[color:var(--ink)] shadow-[var(--glass-shadow)] backdrop-blur-[6px] transition-transform active:scale-95"
+          >
+            <span aria-hidden="true">✨</span>
+            <span className="truncate">
+              {pwa.latestVersion !== null
+                ? `发现新版本 v${pwa.latestVersion}，点这里更新`
+                : '发现新版本，点这里更新'}
+            </span>
+          </button>
+        </div>
+      ) : null}
 
       <ToastHost position="dock" />
     </div>

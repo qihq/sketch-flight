@@ -55,6 +55,13 @@ STATIC_SUFFIXES: Final[frozenset[str]] = frozenset(
     }
 )
 
+#: 需要「每次回源校验」的前端入口文件：Service Worker、注册脚本、入口 HTML、manifest。
+#: 这些文件绝不能带长缓存，否则手机/PWA 会长期停在旧版本（v2.0.1 修复）。
+NO_CACHE_NAMES: Final[frozenset[str]] = frozenset(
+    {"sw.js", "sw-extra.js", "registerSW.js", "index.html", "manifest.webmanifest"}
+)
+NO_CACHE_HEADERS: Final[dict[str, str]] = {"Cache-Control": "no-store, max-age=0"}
+
 #: SPA fallback 不得吞掉的路径首段（NON_SPA_PREFIXES 带前导斜杠，这里归一化）
 RESERVED_PREFIXES: Final[frozenset[str]] = frozenset(
     item.strip("/").lower() for item in NON_SPA_PREFIXES if item.strip("/")
@@ -119,10 +126,16 @@ async def spa_fallback(full_path: str):
         except (OSError, ValueError):
             raise HTTPException(status_code=404, detail="Not Found") from None
         if resolved.is_file() and resolved.suffix.lower() in STATIC_SUFFIXES:
-            return FileResponse(resolved)
+            headers: dict[str, str] | None = None
+            if resolved.name in NO_CACHE_NAMES or resolved.name.startswith("workbox-"):
+                headers = dict(NO_CACHE_HEADERS)
+                if resolved.name == "sw.js":
+                    # 允许根作用域：/sw.js 控制全站
+                    headers["Service-Worker-Allowed"] = "/"
+            return FileResponse(resolved, headers=headers)
 
     # 4) 其余路径 → index.html（前端 router 按 location.pathname 命中 / 或 /screen）
-    return FileResponse(index_html, media_type="text/html", headers={"Cache-Control": "no-cache"})
+    return FileResponse(index_html, media_type="text/html", headers=dict(NO_CACHE_HEADERS))
 
 
 # ---------------------------------------------------------------------------

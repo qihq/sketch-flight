@@ -38,6 +38,7 @@ import { SkyHud } from './SkyHud'
 import { StatusLamp } from './StatusLamp'
 import { ThemeSwitcher } from './ThemeSwitcher'
 import { useSkySprites } from './useSkyRuntime'
+import { APP_VERSION } from '../pwa'
 
 /** 画布元素 id（HUD 中胶囊的 aria-controls 指向它） */
 const CANVAS_ID = 'sky-canvas'
@@ -200,6 +201,7 @@ export function SkyScreen(props: SkyScreenExtraProps): React.ReactElement {
             onManualSync={onManualSync}
             onSwitchProfile={onSwitchProfile}
             canvasId={CANVAS_ID}
+            appVersion={APP_VERSION}
           />
           <BottomDock
             planeCount={planes.length}
