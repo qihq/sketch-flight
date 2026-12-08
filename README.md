@@ -124,8 +124,9 @@ docker build -f deploy/Dockerfile.prebuilt -t sketch-flight:latest .
 | 后端测试 | `pytest` **99 passed**（含 v2 字段 / 老库迁移 / WS enrichment） |
 | 纯函数自检 | `floodfill-selfcheck` **38/38**、`color-selfcheck` **20/20**（可直接 `node` 复跑） |
 | 真浏览器 E2E（v2） | 档案 → v2 画室（模板/笔刷/填色/贴纸/撤销重做）→ 4 风格发射 → 落库 → `/screen` 实时收到补全广播：**27/27 PASS**，0 console 报错 |
+| PWA 更新（v2.0.1） | 旧版 PWA 在 NAS 升级后自动刷新到 v2.0.1：HTTPS 真机原地址 **5/5**、本地 SW 机制 **11/11**；HUD 显示版本砖；0 console error |
 | 容器 | 镜像 259MB，`healthy`，常驻内存 **41MB / 256MB**，`read_only` 下正常运行 |
-| NAS 实机部署（DSM 7.4） | **v2.0.0 已上线**，`/api/health` 返回 `version 2.0.0`；旧库启动自动补列（`schema_version` 仍为 1），7 架飞机 / 1 个档案 / 10 个素材零丢失，`/media` 精灵 200；升级前已热备 `data.bak-v1-*` |
+| NAS 实机部署（DSM 7.4） | **v2.0.1 已上线**，`/api/health` 返回 `version 2.0.1`；旧库启动自动补列（`schema_version` 仍为 1），7 架飞机 / 1 个档案 / 10 个素材零丢失，`/media` 精灵 200；升级前已热备 `data.bak-v1-*` / `data.bak-v2.0.0-*` |
 | 真浏览器 E2E（v1 回归） | 建档案 → 画 → 校准 → 发射 → 飞行 → 机库 → `/screen` 只读：15/15 PASS |
 | PWA（HTTPS） | Service Worker 激活、`isSecureContext`、manifest 可访问、**断网 reload 仍渲染** |
 | 离线全链路 | 断网画画 → 校准 → 发射 → 机库「离线可用」：7/7 PASS |
@@ -236,8 +237,9 @@ docker build -f deploy/Dockerfile.prebuilt -t sketch-flight:latest .
 | Backend tests | `pytest` **99 passed** (v2 fields / legacy-DB migration / WS enrichment included) |
 | Pure-function self-checks | `floodfill-selfcheck` **38/38**, `color-selfcheck` **20/20** (rerunnable with `node`) |
 | Browser E2E (v2) | profile → v2 studio (templates / 4 brushes / fill / stamps / undo-redo) → 4 flight styles → launch → DB round-trip → `/screen` receives the enriched live broadcast: **27/27 PASS**, 0 console errors |
+| PWA update (v2.0.1) | An old installed PWA auto-refreshes to v2.0.1 after a NAS upgrade: HTTPS origin **5/5**, local SW mechanism **11/11**; build version badge in the HUD; 0 console errors |
 | Container | 259MB image, `healthy`, **41MB / 256MB** resident memory, runs under `read_only` |
-| NAS deployment (DSM 7.4) | **v2.0.0 live**, `/api/health` returns `version 2.0.0`; legacy DB migrated in place (still `schema_version=1`), 7 planes / 1 profile / 10 assets preserved, `/media` sprite 200; `data.bak-v1-*` hot backup taken before upgrade |
+| NAS deployment (DSM 7.4) | **v2.0.1 live**, `/api/health` returns `version 2.0.1`; legacy DB migrated in place (still `schema_version=1`), 7 planes / 1 profile / 10 assets preserved, `/media` sprite 200; hot backups `data.bak-v1-*` / `data.bak-v2.0.0-*` taken before upgrades |
 | Browser E2E (v1 regression) | profile → draw → calibrate → launch → fly → hangar → read-only `/screen`: 15/15 PASS |
 | PWA (HTTPS) | Service worker active, `isSecureContext`, manifest served, **reload renders while offline** |
 | Offline full chain | Offline draw → calibrate → launch → hangar ("offline ready"): 7/7 PASS |

@@ -16,10 +16,11 @@
 
 ### 已验证
 
-- `tsc --noEmit` 0 error；`vite build` 成功（产物哈希与 SW 预缓存 revision 随版本更新）。
-- `pytest` 99 passed（版本断言同步 2.0.1）。
-- 本地真浏览器：新构建正常注册 SW、HUD 显示 `v2.0.1`；模拟「服务端版本 ≠ 构建版本」时出现更新横幅并可点击刷新；0 console error。
-- NAS 实机：升级 v2.0.1 后 `/api/health` 返回 `2.0.1`，老数据零丢失。
+- `tsc --noEmit` 0 error；`vite build` 成功；`pytest` 99 passed（版本断言同步 2.0.1）。
+- 本地 SW 机制（`sw_update_test.py`）**11/11 PASS**：入口文件 no-store / `Service-Worker-Allowed`、首次安装不刷新、模拟发版后约 2.3s 自动整页刷新、HUD 版本砖、服务端版本不一致时更新横幅、0 console error。
+- **HTTPS 真机原地址（`https://qhqtc100.synology.me:6611/`）旧客户端升级复现**（`https_stale_update_test.py`）**5/5 PASS**：部署前 v2.0.0 旧 SW → NAS 升级 v2.0.1 → 重新打开 App 自动刷新为 v2.0.1（版本砖可见），0 console error。
+- v2 全链路回归（`v2_smoke.py`）**27/27 PASS**。
+- NAS 实机：升级 v2.0.1 后 `/api/health` 返回 `2.0.1`，数据零丢失；HTTPS 反代下 `sw.js` / `sw-extra.js` / `index.html` / manifest 均 `no-store`。
 
 ### 升级说明
 

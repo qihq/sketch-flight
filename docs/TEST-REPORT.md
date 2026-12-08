@@ -393,3 +393,50 @@ python .runtime/e2e/v2_smoke.py    # 27/27 PASS（.runtime 为本地忽略目录
 - 真实 GPU 上 60 fps 采样（含天气彩蛋长挂）；
 - 群晖反代 WSS 与家庭局域网真实多端（两 iPad + 大屏）体验；
 - 对应手测项见 `docs/MANUAL-TEST.md` §12（V2-01 ~ V2-20）。
+
+---
+
+## 12. v2.0.1 PWA 更新修复验证（2026-12-08）
+
+> 主题：手机 / 已安装 PWA 在 NAS 升级后仍显示旧版本。修复后按「旧客户端真实升级」路径复现验证。
+
+### 12.1 本地 SW 机制（真实构建 + uvicorn + Playwright + 真实 Service Worker）
+
+```powershell
+python .runtime/e2e/sw_update_test.py    # 11/11 PASS
+```
+
+- `/sw.js`、`/sw-extra.js`、`index.html` 均为 `Cache-Control: no-store, max-age=0`；`sw.js` 带 `Service-Worker-Allowed: /`；
+- 首次安装不额外刷新（导航 1 次）；SW `activated`；HUD 显示版本砖 `v2.0.1`；
+- 改写 `dist/sw.js` 模拟发版 → `registration.update()` → 新 SW 接管 → 页面自动刷新 1 次（约 2.3 s）；
+- mock `/api/version = 9.9.9` → 天空界面出现「✨ 发现新版本 v9.9.9，点这里更新」横幅；
+- 全程 0 pageerror / 0 console error。
+
+### 12.2 HTTPS 真机原地址的「旧客户端升级」复现
+
+手机实际入口：`https://qhqtc100.synology.me:6611/`（DSM nginx 反代 → `127.0.0.1:8790`）。
+
+1. 部署前打开页面（当时为 v2.0.0）：无版本砖、旧 SW 已接管；
+2. 升级 NAS 到 v2.0.1；
+3. 模拟用户重新打开 App（`Page.reload`）：旧 SW 先返回缓存的旧 index → 浏览器发现新 `sw.js` → 安装并激活 → `sw-extra.js` 对受控窗口 `navigate()` → 自动整页刷新。
+
+```powershell
+python .runtime/e2e/https_stale_update_test.py    # 5/5 PASS
+```
+
+结果：旧客户端**自动升级到 v2.0.1**（HUD 版本砖 = `v2.0.1`）、页面正常、0 console error。
+
+### 12.3 v2 功能回归
+
+```powershell
+python .runtime/e2e/v2_smoke.py    # 27/27 PASS
+```
+
+画室 / 校准（4 风格 + 拉烟色）/ 发射 / 落库 / events / WS 广播 / `/screen` 全链路不受本次 PWA 改动影响。
+
+### 12.4 NAS 升级（v2.0.0 → v2.0.1）
+
+- 升级前热备 `data.bak-v2.0.0-20261208-104532/`；旧镜像 `de449d22a342` 保留可回滚；
+- `GET /api/health`、`/api/version` 返回 `2.0.1`；7 架飞机 / 1 个档案 / 10 个素材零丢失；
+- HTTPS 反代下 `sw.js` / `sw-extra.js` / `index.html` / `manifest.webmanifest` 均 `no-store`；
+- 前端资产哈希随版本更新（`index-BvcXvUwl.js`）。
