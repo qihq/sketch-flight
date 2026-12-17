@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "彩绘飞翔 API"
-    version: str = "2.1.0"
+    version: str = "2.1.1"
     api_version: str = "1"
     env: str = "development"
 

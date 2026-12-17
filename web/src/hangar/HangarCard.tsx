@@ -204,7 +204,7 @@ export function HangarCard({
         {/* ---------- 缩略图区：棋盘底 + 缩略图/示例 SVG + 状态角标 ---------- */}
         {plane.isSample || !thumbUrl ? (
           // 示例飞机（isSample / 无 sprite）→ 内联 SVG 小飞机，替代裂图与灰图标
-          <SamplePlaneSprite />
+          <SamplePlaneSprite flightStyle={plane.flightStyle} />
         ) : (
           <img
             src={thumbUrl}

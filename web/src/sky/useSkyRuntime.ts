@@ -16,19 +16,13 @@ import type { MutableRefObject, RefObject } from 'react'
 import type { LocalPlane, SkyMode, SkyThemeId } from '../types'
 import { SkyEngine } from '../engine/skyEngine'
 import type { SkyEngineOptions, SkyPlane } from '../engine/skyEngine'
+import { fallbackSpriteUrl, sampleSpriteUrl } from '../art/samplePlanes'
 
 // ============================================================================
-// 兜底精灵（无 sprite 时也要能看见一架飞机：橙色涂鸦小飞机 SVG）
+// 兜底精灵：无 sprite 的飞机 → 橙色小喷气机（机头朝右）
+// 示例飞机（isSample）→ 按飞行风格取专属插画（红蜻蜓号 / 彩虹火箭号 / 薄荷鲸鱼艇）
+// 插画统一在 art/samplePlanes.ts 定义（v2.1.1：替换原先形状含糊的橙色涂鸦）
 // ============================================================================
-
-const FALLBACK_SPRITE_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="96" viewBox="0 0 160 96">' +
-  '<g fill="none" stroke="#c2410c" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">' +
-  '<path d="M22 52 L118 30 L146 46 L118 54 L96 82 L80 78 L90 56 L44 66 L30 80 L20 74 Z"/>' +
-  '<circle cx="128" cy="42" r="5" fill="#be123c" stroke="none"/>' +
-  '</g></svg>'
-
-const FALLBACK_SPRITE_URL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(FALLBACK_SPRITE_SVG)}`
 
 /** 模块级单例：整屏所有无贴图飞机共用一张兜底图（省内存）。 */
 let fallbackSprite: HTMLImageElement | null = null
@@ -37,7 +31,7 @@ function getFallbackSprite(): HTMLImageElement {
   if (fallbackSprite === null) {
     const image = new Image()
     image.decoding = 'async'
-    image.src = FALLBACK_SPRITE_URL
+    image.src = fallbackSpriteUrl()
     fallbackSprite = image
   }
   return fallbackSprite
@@ -64,7 +58,8 @@ export function useSkySprites(planes: readonly LocalPlane[]): SkyPlane[] {
   return useMemo(() => {
     const cache = cacheRef.current
     return planes.map((plane) => {
-      const url = plane.spriteUrl
+      // 示例飞机（isSample，无 spriteUrl）→ 按飞行风格取插画；其余无素材 → 通用兜底
+      const url = plane.spriteUrl ?? (plane.isSample ? sampleSpriteUrl(plane.flightStyle) : null)
       const key = url ?? '__fallback__'
       let sprite = cache.get(key)
       if (sprite === undefined) {
@@ -76,7 +71,7 @@ export function useSkySprites(planes: readonly LocalPlane[]): SkyPlane[] {
           sprite.onload = () => bump()
           sprite.onerror = () => {
             // 贴图 404 / 被回收：回落兜底精灵，避免天空里出现隐形飞机
-            sprite!.src = FALLBACK_SPRITE_URL
+            sprite!.src = fallbackSpriteUrl()
             bump()
           }
           sprite.src = url
@@ -87,7 +82,7 @@ export function useSkySprites(planes: readonly LocalPlane[]): SkyPlane[] {
         id: plane.id,
         name: plane.name,
         sprite,
-        spriteUrl: url ?? FALLBACK_SPRITE_URL,
+        spriteUrl: url ?? fallbackSpriteUrl(),
         trailColor: plane.trailColor,
         soundKind: plane.soundKind,
         audioUrl: plane.audioUrl,

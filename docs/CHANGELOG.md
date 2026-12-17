@@ -2,6 +2,27 @@
 
 遵循语义化版本。日期为 UTC+8。
 
+## v2.1.1 — 2026-12-17
+
+示例飞机不再「反着飞」：3 架本地示例机（红蜻蜓号 / 彩虹火箭号 / 薄荷鲸鱼艇）换成专属精致插画。
+
+### 修复与改进
+
+- **示例机插画**（[web/src/art/samplePlanes.ts](../web/src/art/samplePlanes.ts)）：三张 `180×120`、**机头一律朝右**（与校准「机头 →」及引擎 `rotate(atan2(vy,vx))` 约定一致）的绘本风内联 SVG → data URL：
+  - **红蜻蜓号**（prop）：红色双翼螺旋桨机 + 蜻蜓大复眼 + 金色螺旋桨；
+  - **彩虹火箭号**（rocket）：白色雪茄身 + 六色彩虹环带 + 红色鼻锥 + 星形舷窗 + 尾焰；
+  - **薄荷鲸鱼艇**（balloon）：薄荷绿鲸鱼飞艇 + 喷水小水花 + 小吊篮。
+- **天空**：`useSkySprites` 对 `isSample` 且无 `spriteUrl` 的飞机按 `flightStyle` 取对应插画（此前所有示例机共用一张形状含糊的橙色涂鸦兜底，易被看成反着飞）。
+- **机库**：`SamplePlaneSprite` 改为按 `flightStyle` 显示对应插画（`HangarCard` 传入 `plane.flightStyle`），不再三架同貌。
+- **通用兜底**：无素材的非示例飞机兜底也换成朝右的橙色小喷气机（`FALLBACK_PLANE_SVG`）。
+- 数据层 / 校准 / 引擎物理 / 尾迹 / 同步均未改动。
+
+### 已验证
+
+- `tsc --noEmit` 0 error；`vite build` 成功；`pytest` 99 passed；`v2_smoke.py` 27/27。
+- Playwright：机库 3 张示例卡显示各自插画；天空示例机渲染新插画且机头沿运动方向；0 console/page error。
+- NAS 实机升级 v2.1.1 + GitHub 推送。
+
 ## v2.1.0 — 2026-12-17
 
 「纸飞机工坊 / Paper Flight Deck」新 UI 落地（来自 Open Design 的 handoff，11 个文件）。
