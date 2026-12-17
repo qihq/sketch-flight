@@ -10,7 +10,23 @@
  * - 起飞：裁透明边 → buildSprite（≤512 PNG，超 128KB 自动降采样一次）→ `onRequestLaunch`（T09 接校准）。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BigButton, CRAYON_COLORS, Modal, pushToast } from '../ui'
+import type * as React from 'react'
+import {
+  BigButton,
+  Brush,
+  CRAYON_COLORS,
+  Camera,
+  ColorSwatch,
+  Modal,
+  Plane,
+  Rocket,
+  Sparkles,
+  Trash2,
+  Undo2,
+  Warehouse,
+  X,
+  pushToast,
+} from '../ui'
 import type {
   BrushKind,
   DraftStroke,
@@ -34,14 +50,54 @@ import {
 } from '../lib/image'
 import { DrawingBoard } from './DrawingBoard'
 import type { DrawingBoardHandle, StampUiState } from './DrawingBoard'
-import { StudioTopBar } from './StudioTopBar'
-import { ToolDock } from './ToolDock'
 import { CutoutPanel, PhotoBrushBar } from './CutoutPanel'
-import { GuideTemplateBar } from './GuideTemplateBar'
 import { StickerPicker } from './StickerPicker'
 import { StampPanel } from './StampPanel'
-import { getGuideTemplate } from './guideTemplates'
+import { GUIDE_TEMPLATES, GuideTemplateThumb, getGuideTemplate } from './guideTemplates'
+import {
+  CrayonIcon,
+  EraserIcon,
+  MarkerIcon,
+  PaintBucketIcon,
+  RainbowIcon,
+  RedoIcon,
+  SparkleIcon,
+  StickerIcon,
+} from './studioIcons'
 import { getSticker, type StickerId } from './stickers'
+
+/** 返回箭头（内联 SVG，避免为单个图标扩充图标库） */
+function ChevronLeftIcon({ size = 20 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m14 6-6 6 6 6" />
+    </svg>
+  )
+}
+
+const DECK_BRUSHES: readonly {
+  kind: BrushKind
+  label: string
+  hint: string
+  icon: React.ReactNode
+}[] = [
+  { kind: 'crayon', label: '蜡笔', hint: '颗粒感，默认笔刷', icon: <CrayonIcon size={20} /> },
+  { kind: 'marker', label: '马克笔', hint: '半透明叠色', icon: <MarkerIcon size={20} /> },
+  { kind: 'rainbow', label: '彩虹笔', hint: '一路画出彩虹色', icon: <RainbowIcon size={20} /> },
+  { kind: 'sparkle', label: '星尘笔', hint: '撒一串小星星', icon: <SparkleIcon size={20} /> },
+]
+
+const DECK_SIZES: readonly { value: 6 | 14 | 26; label: string; dot: number }[] = [
+  { value: 6, label: '细笔', dot: 6 },
+  { value: 14, label: '中笔', dot: 12 },
+  { value: 26, label: '粗笔', dot: 19 },
+]
+
+const DECK_OPACITY: readonly { value: number; label: string }[] = [
+  { value: 0, label: '0%' },
+  { value: 0.25, label: '25%' },
+  { value: 0.5, label: '50%' },
+]
 
 /* ========================================================================== */
 /* 契约 props                                                                 */
@@ -60,6 +116,8 @@ export interface StudioOverlayProps {
   onSaveDraft?(strokes: DraftStroke[]): void
   /** 契约外可选扩展：打开时恢复的草稿笔画（T10；本任务只约定入口，不读 IDB）。 */
   initialStrokes?: readonly DraftStroke[]
+  /** 契约外可选扩展：从画室左轨直接切到机库（缺省不渲染该入口）。 */
+  onOpenHangar?(): void
 }
 
 /* ========================================================================== */
@@ -139,6 +197,7 @@ export function StudioOverlay({
   onRequestLaunch,
   onSaveDraft,
   initialStrokes,
+  onOpenHangar,
 }: StudioOverlayProps) {
   const [state, setState] = useState<StudioState>(() => ({
     open,
@@ -161,8 +220,10 @@ export function StudioOverlay({
   const [confirmClear, setConfirmClear] = useState(false)
   const [cutoutFailed, setCutoutFailed] = useState(false)
   const [recalcing, setRecalcing] = useState(false)
-  /** 临摹模板选择条是否展开（不写入 StudioState：纯瞬时 UI）。 */
-  const [guidePanelOpen, setGuidePanelOpen] = useState(false)
+  /** 临摹模板面板是否展开（V1 甲板：右侧常驻面板，默认打开）。 */
+  const [guidePanelOpen, setGuidePanelOpen] = useState(true)
+  /** 拍照 / 相册导入的隐藏 input。 */
+  const photoInputRef = useRef<HTMLInputElement | null>(null)
   /** 正在调整的贴纸（null = 选择条 / 普通绘画）。 */
   const [stamp, setStamp] = useState<StampUiState | null>(null)
   /** 自动提亮色彩（默认开，v2 模块二）。 */
@@ -288,18 +349,14 @@ export function StudioOverlay({
 
   /* ---------------------------- 临摹线稿模板（v2 Step 1.4） ---------------------------- */
 
-  /** 顶栏「临摹线」chip：展开 / 收起模板选择条；首次展开时顺带打开临摹层。 */
+  /** 顶栏「临摹线」chip：打开右侧临摹面板（已打开则保持打开），首次打开顺带开启临摹层。 */
   const handleGuideChip = useCallback(() => {
-    if (guidePanelOpen) {
-      setGuidePanelOpen(false)
-      return
-    }
     setGuidePanelOpen(true)
     if (!state.showGuide) {
       patch({ showGuide: true })
       pushToast('临摹线已打开，选一套线稿照着画吧！', 'info')
     }
-  }, [guidePanelOpen, patch, state.showGuide])
+  }, [patch, state.showGuide])
 
   const handleToggleGuideVisible = useCallback(() => {
     const next = !state.showGuide
@@ -685,7 +742,25 @@ export function StudioOverlay({
     void exportArt()
   }, [exportArt, state.busy, state.photoMode])
 
-  /* ---------------------------- 结构 ---------------------------- */
+  /* ---------------------------- 结构（V1 甲板） ---------------------------- */
+
+  const photoInput = (
+    <input
+      ref={photoInputRef}
+      type="file"
+      accept="image/*"
+      capture="environment"
+      aria-label="拍照或从相册导入，去除白纸背景"
+      className="sf-visually-hidden"
+      tabIndex={-1}
+      disabled={state.busy}
+      onChange={(event) => {
+        const file = event.currentTarget.files?.[0]
+        event.currentTarget.value = ''
+        if (file) void handlePhotoImport(file)
+      }}
+    />
+  )
 
   return (
     <div
@@ -694,146 +769,399 @@ export function StudioOverlay({
       role="dialog"
       aria-modal={open ? 'true' : undefined}
       aria-label="画室"
-      className={open ? 'fixed inset-0 z-30 flex flex-col bg-[#f8fafc]' : 'hidden'}
+      className={open ? 'sf-studio' : 'hidden'}
     >
-      <StudioTopBar
-        showGuide={state.showGuide}
-        guidePanelOpen={guidePanelOpen}
-        penOnly={state.penOnly}
-        onOpenGuidePanel={handleGuideChip}
-        onTogglePenOnly={handleTogglePenOnly}
-        onPhotoImport={(file) => {
-          void handlePhotoImport(file)
-        }}
-        onPrepareLaunch={handlePrepareLaunch}
-        busy={state.busy}
-        onBack={handleClose}
-      />
-
-      {guidePanelOpen ? (
-        <GuideTemplateBar
-          template={state.guideTemplate}
-          opacity={state.guideOpacity}
-          visible={state.showGuide}
-          onTemplate={handleGuideTemplate}
-          onOpacity={handleGuideOpacity}
-          onToggleVisible={handleToggleGuideVisible}
-          onClose={() => setGuidePanelOpen(false)}
-        />
-      ) : null}
-
-      <div
-        ref={stageRef}
-        className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-4 max-md:px-3"
-      >
-        {state.photoMode === 'adjust' ? (
-          <CutoutPanel
-            threshold={state.cutoutThreshold}
-            onThreshold={handleThreshold}
-            onConfirm={handleConfirmCutout}
-            onCancel={handleCancelCutout}
-            recalcing={recalcing}
-            brighten={brighten}
-            onToggleBrighten={handleToggleBrighten}
-            onFallbackDirectFly={handleFallbackDirectFly}
-          />
-        ) : null}
-
-        {state.photoMode === 'adjust' && cutoutFailed ? (
-          <div
-            role="status"
-            className="glass-pill absolute left-1/2 top-[150px] z-30 flex -translate-x-1/2 items-center gap-2 border border-[color:var(--danger-line)] bg-[color:var(--danger-bg)] px-3 py-1.5 text-[14px] font-medium text-[color:var(--danger-fg)] max-md:top-[184px]"
+      {/* ---------- 左侧导航轨 ---------- */}
+      <aside className="sf-rail sf-studio-rail" aria-label="画室导航">
+        <span className="sf-rail-brand" aria-hidden="true">
+          <CrayonIcon size={22} />
+        </span>
+        <button type="button" className="sf-rail-btn" aria-label="返回蓝天" onClick={handleClose}>
+          <Plane size={20} />
+          <span>天空</span>
+        </button>
+        <button type="button" className="sf-rail-btn" aria-current="page">
+          <Brush size={20} />
+          <span>画室</span>
+        </button>
+        {onOpenHangar ? (
+          <button
+            type="button"
+            className="sf-rail-btn"
+            onClick={() => {
+              handleClose()
+              onOpenHangar()
+            }}
           >
-            <span>去底失败，可以继续手画。</span>
+            <Warehouse size={20} />
+            <span>机库</span>
+          </button>
+        ) : null}
+      </aside>
+
+      <div className="sf-studio-main">
+        {/* ---------- 顶栏 ---------- */}
+        <header className="sf-studio-top">
+          <button
+            type="button"
+            className="sf-iconbtn"
+            aria-label="返回蓝天，作品会保留为草稿"
+            onClick={handleClose}
+          >
+            <ChevronLeftIcon />
+          </button>
+          <div className="sf-studio-title">
+            <b>未命名 · 画室</b>
+            <small>自动保存 · {state.showGuide ? '临摹线开着' : '临摹线关着'}</small>
+          </div>
+          <span className="sf-spacer" />
+          <button
+            type="button"
+            className="sf-chip"
+            aria-pressed={guidePanelOpen}
+            aria-label={guidePanelOpen ? '临摹线模板选择（已打开）' : '打开临摹线模板选择'}
+            onClick={handleGuideChip}
+          >
+            <Sparkles size={17} />
+            <span>临摹线</span>
+          </button>
+          <button
+            type="button"
+            className="sf-chip sf-top-extra"
+            aria-pressed={state.penOnly}
+            aria-label={state.penOnly ? '仅笔防误触，已开启' : '仅笔防误触，已关闭'}
+            onClick={handleTogglePenOnly}
+          >
+            <Brush size={17} />
+            <span>仅笔防误触</span>
+          </button>
+          <label className="sf-chip sf-photo-chip sf-top-extra">
+            <Camera size={17} />
+            <span>拍照去白底</span>
+            {photoInput}
+          </label>
+          <button
+            type="button"
+            className="sf-btn sf-btn--primary"
+            onClick={handlePrepareLaunch}
+            disabled={state.busy}
+            aria-label="准备起飞，进入校准"
+          >
+            <Rocket size={18} />
+            <span>{state.busy ? '准备中…' : '准备起飞'}</span>
+          </button>
+        </header>
+
+        <div className="sf-studio-grid">
+          {/* ---------- 左侧工具轨 ---------- */}
+          <div className="sf-tools" role="toolbar" aria-label="画室工具栏">
+            {DECK_BRUSHES.map((option) => (
+              <button
+                key={option.kind}
+                type="button"
+                className="sf-tool"
+                aria-pressed={state.tool === 'pen' && state.brushKind === option.kind}
+                aria-label={`${option.label}：${option.hint}`}
+                title={`${option.label}：${option.hint}`}
+                disabled={state.photoMode === 'adjust'}
+                onClick={() => handleBrush(option.kind)}
+              >
+                {option.icon}
+                <span>{option.label}</span>
+              </button>
+            ))}
+            <span className="sf-tool-sep" aria-hidden="true" />
             <button
               type="button"
-              onClick={handleRetryCutout}
-              className="inline-flex h-11 items-center rounded-full bg-white px-3 text-[14px] font-bold text-[color:var(--danger-fg)]"
+              className="sf-tool"
+              aria-pressed={state.tool === 'eraser'}
+              aria-label="橡皮：擦掉画错的地方"
+              title="橡皮：擦掉画错的地方"
+              disabled={state.photoMode === 'adjust'}
+              onClick={() => handleTool('eraser')}
             >
-              重试
+              <EraserIcon size={20} />
+              <span>橡皮</span>
+            </button>
+            <button
+              type="button"
+              className="sf-tool"
+              aria-pressed={state.tool === 'fill'}
+              aria-label="油漆桶：点一下给封闭区域填色"
+              title="油漆桶：点一下给封闭区域填色"
+              disabled={state.photoMode === 'adjust'}
+              onClick={() => handleTool('fill')}
+            >
+              <PaintBucketIcon size={20} />
+              <span>油漆桶</span>
+            </button>
+            <button
+              type="button"
+              className="sf-tool"
+              aria-pressed={state.tool === 'stamp'}
+              aria-label="贴纸：盖一枚飞机部件或小装饰"
+              title="贴纸：盖一枚飞机部件或小装饰"
+              disabled={state.photoMode === 'adjust'}
+              onClick={handleStickerTool}
+            >
+              <StickerIcon size={20} />
+              <span>贴纸</span>
+            </button>
+            <span className="sf-tool-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="sf-tool"
+              aria-label={state.undoDepth > 0 ? '撤销上一步' : '没有可撤销的操作'}
+              disabled={state.undoDepth <= 0}
+              onClick={handleUndo}
+            >
+              <Undo2 size={20} />
+              <span>撤销</span>
+            </button>
+            <button
+              type="button"
+              className="sf-tool"
+              aria-label={state.redoDepth > 0 ? '重做下一步' : '没有可重做的操作'}
+              disabled={state.redoDepth <= 0}
+              onClick={handleRedo}
+            >
+              <RedoIcon size={20} />
+              <span>重做</span>
+            </button>
+            <span className="sf-tool-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="sf-tool sf-tool--danger"
+              aria-label="清空整张画纸"
+              disabled={state.photoMode === 'adjust'}
+              onClick={handleClear}
+            >
+              <Trash2 size={20} />
+              <span>清空</span>
             </button>
           </div>
-        ) : null}
 
-        <div
-          data-testid="studio-paper"
-          style={{
-            width: paper.width > 0 ? `${paper.width}px` : undefined,
-            height: paper.height > 0 ? `${paper.height}px` : undefined,
-            backgroundImage:
-              'radial-gradient(var(--paper-dot) 1.25px, transparent 1.25px)',
-            backgroundSize: '22px 22px',
-            backgroundColor: 'var(--paper)',
-          }}
-          className="relative overflow-hidden rounded-[28px] border-4 border-white shadow-[var(--shadow-card)]"
-        >
-          <DrawingBoard
-            ref={boardRef}
-            state={state}
-            onStateChange={patch}
-            onCanvasReady={handleCanvasReady}
-            onStrokeCommit={handleStrokeCommit}
-            onHistoryChange={handleHistoryChange}
-            onStampChange={handleStampChange}
-            onPhotoEditChange={handlePhotoEditChange}
-          />
+          {/* ---------- 中间画纸舞台 ---------- */}
+          <div className="sf-studio-center">
+            <div ref={stageRef} className="sf-studio-stage">
+              {state.photoMode === 'adjust' ? (
+                <CutoutPanel
+                  threshold={state.cutoutThreshold}
+                  onThreshold={handleThreshold}
+                  onConfirm={handleConfirmCutout}
+                  onCancel={handleCancelCutout}
+                  recalcing={recalcing}
+                  brighten={brighten}
+                  onToggleBrighten={handleToggleBrighten}
+                  onFallbackDirectFly={handleFallbackDirectFly}
+                />
+              ) : null}
+
+              {state.photoMode === 'adjust' && cutoutFailed ? (
+                <div
+                  role="status"
+                  className="glass-pill absolute left-1/2 top-[150px] z-30 flex -translate-x-1/2 items-center gap-2 border border-[color:var(--danger-line)] bg-[color:var(--danger-bg)] px-3 py-1.5 text-[14px] font-medium text-[color:var(--danger-fg)] max-md:top-[184px]"
+                >
+                  <span>去底失败，可以继续手画。</span>
+                  <button
+                    type="button"
+                    onClick={handleRetryCutout}
+                    className="inline-flex h-11 items-center rounded-full bg-white px-3 text-[14px] font-bold text-[color:var(--danger-fg)]"
+                  >
+                    重试
+                  </button>
+                </div>
+              ) : null}
+
+              <div
+                data-testid="studio-paper"
+                style={{
+                  width: paper.width > 0 ? `${paper.width}px` : undefined,
+                  height: paper.height > 0 ? `${paper.height}px` : undefined,
+                  backgroundImage: 'radial-gradient(var(--paper-dot) 1.25px, transparent 1.25px)',
+                  backgroundSize: '22px 22px',
+                  backgroundColor: 'var(--paper)',
+                }}
+                className="sf-paper"
+              >
+                <DrawingBoard
+                  ref={boardRef}
+                  state={state}
+                  onStateChange={patch}
+                  onCanvasReady={handleCanvasReady}
+                  onStrokeCommit={handleStrokeCommit}
+                  onHistoryChange={handleHistoryChange}
+                  onStampChange={handleStampChange}
+                  onPhotoEditChange={handlePhotoEditChange}
+                />
+              </div>
+
+              {/* 去底修补工具条（底部浮出；预览期间画纸可涂抹，因此不再盖透明拦截层） */}
+              {state.photoMode === 'adjust' ? (
+                <PhotoBrushBar
+                  tool={photoTool}
+                  brushSize={photoBrush}
+                  onTool={handlePhotoTool}
+                  onBrushSize={handlePhotoBrushSize}
+                  undoDepth={photoUndoDepth}
+                  onUndo={handlePhotoUndo}
+                  recalcing={recalcing}
+                />
+              ) : null}
+
+              {/* 贴纸选择条（贴纸工具、尚未开始盖章时） */}
+              {state.photoMode === 'off' && state.tool === 'stamp' && stamp === null ? (
+                <StickerPicker
+                  onPick={handlePickSticker}
+                  onClose={() => {
+                    boardRef.current?.cancelStamp()
+                    patch({ tool: 'pen' })
+                  }}
+                  recentId={null}
+                />
+              ) : null}
+
+              {/* 贴纸调整浮条（已点选贴纸，Layer2 预览 + 拖动中） */}
+              {state.photoMode === 'off' && stamp !== null ? (
+                <StampPanel
+                  stickerId={stamp.stickerId}
+                  scale={stamp.scale}
+                  rotation={stamp.rotation}
+                  onScale={handleStampScale}
+                  onRotation={handleStampRotation}
+                  onConfirm={handleConfirmStamp}
+                  onCancel={handleCancelStamp}
+                />
+              ) : null}
+            </div>
+
+            {state.photoMode === 'off' ? (
+              <div className="sf-tray" role="group" aria-label="颜色">
+                <ColorSwatch value={state.color} onChange={handleColor} disabled={false} />
+              </div>
+            ) : (
+              <p className="sf-note" style={{ textAlign: 'center' }}>
+                现在在调整白纸去底，完成后就能继续画。
+              </p>
+            )}
+          </div>
+
+          {/* ---------- 右侧面板：临摹线 / 笔粗 / 图层 ---------- */}
+          <aside className="sf-side" aria-label="临摹与图层">
+            {guidePanelOpen ? (
+              <section
+                className="sf-panel"
+                role="region"
+                aria-label="临摹线稿设置"
+                data-testid="studio-guide-panel"
+              >
+                <div className="sf-panel-h">
+                  <span className="sf-label">临 摹 线</span>
+                  <button
+                    type="button"
+                    className="sf-mini"
+                    data-testid="studio-guide-visibility"
+                    aria-pressed={state.showGuide}
+                    aria-label={state.showGuide ? '隐藏临摹线' : '显示临摹线'}
+                    onClick={handleToggleGuideVisible}
+                  >
+                    {state.showGuide ? '显示中' : '已隐藏'}
+                  </button>
+                  <button
+                    type="button"
+                    className="sf-iconbtn"
+                    style={{ width: 36, height: 36, background: '#fff' }}
+                    aria-label="收起临摹线设置"
+                    onClick={() => setGuidePanelOpen(false)}
+                  >
+                    <X size={17} />
+                  </button>
+                </div>
+                <div className="sf-tpl-grid" role="group" aria-label="临摹模板">
+                  {GUIDE_TEMPLATES.map((item) => {
+                    const active = item.id === state.guideTemplate
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="sf-tpl"
+                        aria-pressed={active}
+                        aria-label={`临摹模板：${item.label}`}
+                        title={item.hint}
+                        data-testid={`studio-guide-template-${item.id}`}
+                        onClick={() => handleGuideTemplate(item.id)}
+                      >
+                        <GuideTemplateThumb templateId={item.id} size={34} />
+                        <span>{item.label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="sf-opacity" role="group" aria-label="临摹线透明度">
+                  {DECK_OPACITY.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={Math.abs(state.guideOpacity - option.value) < 0.001}
+                      aria-label={`临摹线透明度 ${option.label}`}
+                      data-testid={`studio-guide-opacity-${Math.round(option.value * 100)}`}
+                      onClick={() => handleGuideOpacity(option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <section className="sf-panel">
+                <div className="sf-guide-closed">
+                  <span>临摹线面板收起来了。</span>
+                  <button type="button" className="sf-chip" onClick={handleGuideChip}>
+                    打开临摹线
+                  </button>
+                </div>
+              </section>
+            )}
+
+            <section className="sf-panel">
+              <div className="sf-panel-h">
+                <span className="sf-label">笔 粗</span>
+              </div>
+              <div className="sf-size-row" role="group" aria-label="笔粗">
+                {DECK_SIZES.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    className="sf-size"
+                    aria-pressed={state.brushSize === item.value}
+                    aria-label={item.label}
+                    onClick={() => handleSize(item.value)}
+                  >
+                    <i style={{ width: item.dot, height: item.dot }} />
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section className="sf-panel sf-panel--note">
+              <span className="sf-label">图 层</span>
+              <div className="sf-layer">
+                <i className="is-white" />
+                绘画层<small>正在画</small>
+              </div>
+              <div className="sf-layer">
+                <i className="is-stripe" />
+                临摹线<small>不导出</small>
+              </div>
+              <div className="sf-layer">
+                <i className="is-sky" />
+                底图<small>白纸 / 照片</small>
+              </div>
+              <p className="sf-note">临摹线只是帮忙，起飞时只带走你画的线。</p>
+            </section>
+          </aside>
         </div>
-
-        {/* 去底修补工具条（底部浮出；预览期间画纸可涂抹，因此不再盖透明拦截层） */}
-        {state.photoMode === 'adjust' ? (
-          <PhotoBrushBar
-            tool={photoTool}
-            brushSize={photoBrush}
-            onTool={handlePhotoTool}
-            onBrushSize={handlePhotoBrushSize}
-            undoDepth={photoUndoDepth}
-            onUndo={handlePhotoUndo}
-            recalcing={recalcing}
-          />
-        ) : null}
-
-        {/* 贴纸选择条（贴纸工具、尚未开始盖章时） */}
-        {state.photoMode === 'off' && state.tool === 'stamp' && stamp === null ? (
-          <StickerPicker
-            onPick={handlePickSticker}
-            onClose={() => {
-              boardRef.current?.cancelStamp()
-              patch({ tool: 'pen' })
-            }}
-            recentId={null}
-          />
-        ) : null}
-
-        {/* 贴纸调整浮条（已点选贴纸，Layer2 预览 + 拖动中） */}
-        {state.photoMode === 'off' && stamp !== null ? (
-          <StampPanel
-            stickerId={stamp.stickerId}
-            scale={stamp.scale}
-            rotation={stamp.rotation}
-            onScale={handleStampScale}
-            onRotation={handleStampRotation}
-            onConfirm={handleConfirmStamp}
-            onCancel={handleCancelStamp}
-          />
-        ) : null}
       </div>
-
-      {/* 去底调整期间隐藏绘画工具坞：腾出舞台高度给预览 + 修补工具（绘画本就被禁用） */}
-      {state.photoMode === 'off' ? (
-        <ToolDock
-          state={state}
-          onColor={handleColor}
-          onSize={handleSize}
-          onTool={handleTool}
-          onBrush={handleBrush}
-          onSticker={handleStickerTool}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          onClear={handleClear}
-          canUndo={state.undoDepth > 0}
-          canRedo={state.redoDepth > 0}
-        />
-      ) : null}
 
       <Modal
         open={confirmClear}

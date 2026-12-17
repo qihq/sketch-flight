@@ -37,15 +37,15 @@ export interface BigButtonProps extends Omit<PrimaryButtonProps, 'variant'> {
 
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
   primary:
-    'text-white bg-[image:linear-gradient(90deg,var(--brand-from),var(--brand-via),var(--brand-to))] shadow-[0_8px_24px_rgba(190,18,60,0.28)] hover:brightness-[1.04]',
+    'text-[color:var(--ink)] bg-[color:var(--signal)] border border-[color:var(--ink)] shadow-[var(--cut)] hover:bg-[var(--signal-hi)] active:shadow-none',
   success:
-    'text-white bg-[image:linear-gradient(90deg,var(--success-from),var(--success-to))] shadow-[0_8px_24px_rgba(4,120,87,0.24)] hover:brightness-[1.04]',
+    'text-white bg-[color:var(--success-from)] border border-[color:var(--ink)] shadow-[var(--cut)] hover:brightness-[1.04]',
   danger:
     'bg-[color:var(--danger-bg)] text-[color:var(--danger-fg)] border border-[color:var(--danger-line)]',
   secondary:
-    'bg-[#f1f5f9] text-[color:var(--ink)] hover:bg-[#e2e8f0]',
+    'bg-white text-[color:var(--ink)] border border-[color:var(--ink)] shadow-[var(--cut-sm)] hover:bg-[color:var(--paper)]',
   ghost:
-    'bg-transparent text-[color:var(--ink-soft)] hover:bg-[rgba(15,23,42,0.06)]',
+    'bg-transparent text-[color:var(--ink-soft)] hover:bg-[rgba(11,27,43,0.06)]',
 };
 
 const SIZE_CLASS: Record<ButtonSize, string> = {
@@ -83,7 +83,7 @@ export function BigButton({
         'active:scale-95',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-2',
         'disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100',
-        shape === 'pill' ? 'rounded-full' : 'rounded-[20px]',
+        shape === 'pill' ? 'rounded-full' : 'rounded-[14px]',
         SIZE_CLASS[size],
         VARIANT_CLASS[variant],
         fullWidth && 'w-full',

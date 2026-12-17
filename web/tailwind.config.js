@@ -5,49 +5,49 @@ export default {
     extend: {
       // ---------- 语义色（UI.md §1.4；与 styles/tokens.css 一一对应） ----------
       colors: {
-        ink: { DEFAULT: '#0f172a', soft: '#475569', faint: '#64748b' },
-        paper: { DEFAULT: '#fffdf9', dot: '#cbd5e1' },
+        ink: { DEFAULT: '#0b1b2b', soft: '#45596b', faint: '#647687' },
+        paper: { DEFAULT: '#f2f4ef', dot: '#c9d3cb' },
         brand: {
-          from: '#c2410c',
-          via: '#be123c',
-          to: '#be185d',
-          'soft-from': '#fb923c',
-          'soft-via': '#f43f5e',
-          'soft-to': '#ec4899',
+          from: '#ff5a28',
+          via: '#ff5a28',
+          to: '#ff5a28',
+          'soft-from': '#ff5a28',
+          'soft-via': '#ff7448',
+          'soft-to': '#ff7448',
         },
-        success: { from: '#047857', to: '#0f766e' },
-        warn: { fg: '#be123c', bg: '#fff1f2', line: '#fecdd3' },
-        amber: { fg: '#92400e', bg: '#fef3c7', line: '#f59e0b' },
-        danger: { fg: '#b91c1c', bg: '#fef2f2', line: '#fecaca' },
-        accent: { DEFAULT: '#0369a1', bg: '#e0f2fe' },
-        ok: '#059669',
-        off: '#dc2626',
+        success: { from: '#2fb57c', to: '#2a9e6c' },
+        warn: { fg: '#b33209', bg: '#fff2ec', line: '#ffc9b4' },
+        amber: { fg: '#7a4a00', bg: '#ffe9a8', line: '#e0a800' },
+        danger: { fg: '#a92a20', bg: '#fff0ee', line: '#f0b6b0' },
+        accent: { DEFAULT: '#1f6d8f', bg: '#e3f4fa' },
+        ok: '#2f9e6a',
+        off: '#cf4a39',
         sky: {
-          top: '#0284c7',
-          mid: '#38bdf8',
-          bot: '#bae6fd',
+          top: '#bfe9fb',
+          mid: '#8ad7f4',
+          bot: '#dff3ec',
         },
         glass: {
-          DEFAULT: 'rgba(255,255,255,0.88)',
-          border: 'rgba(255,255,255,0.6)',
-          tint: 'rgba(255,255,255,0.2)',
+          DEFAULT: 'rgba(255,255,255,0.95)',
+          border: 'rgba(11,27,43,0.16)',
+          tint: 'rgba(255,255,255,0.7)',
         },
       },
 
-      // ---------- 圆角刻度（UI.md §1.3） ----------
+      // ---------- 圆角刻度 ----------
       borderRadius: {
         pill: '9999px',
-        card: '24px',
-        panel: '28px',
-        btn: '20px',
-        chip: '14px',
+        card: '16px',
+        panel: '20px',
+        btn: '10px',
+        chip: '12px',
       },
 
-      // ---------- 阴影刻度（3 档） ----------
+      // ---------- 阴影刻度（纸切硬边投影） ----------
       boxShadow: {
-        soft: '0 4px 12px rgba(15,23,42,.06)',
-        card: '0 10px 30px rgba(15,23,42,.10)',
-        glass: '0 8px 24px rgba(15,23,42,.14)',
+        soft: '0 1px 0 rgba(11,27,43,.06), 4px 4px 0 rgba(11,27,43,.06)',
+        card: '8px 8px 0 rgba(11,27,43,.14)',
+        glass: '3px 3px 0 rgba(11,27,43,.14)',
       },
 
       // ---------- 字号 / 行高 / 字重（儿童可读性下限：正文 ≥16、按钮 ≥18） ----------
@@ -101,14 +101,16 @@ export default {
         'score-pop': 'score-pop 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both',
       },
 
-      // ---------- 中文优先字体栈（Inter 兜底，不放第一位） ----------
+      // ---------- 中文优先字体栈（窄体英文 + 中文黑体） ----------
       fontFamily: {
         sans: [
+          '"Bahnschrift SemiCondensed"',
+          '"Bahnschrift"',
           '"PingFang SC"',
           '"Hiragino Sans GB"',
           '"Microsoft YaHei"',
           '"Noto Sans SC"',
-          '"Inter"',
+          '"Segoe UI"',
           'system-ui',
           '-apple-system',
           'sans-serif',

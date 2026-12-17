@@ -40,19 +40,17 @@ import { SamplePlaneSprite } from './SamplePlaneSprite';
 type ActionTone = 'primary' | 'secondary' | 'amber' | 'danger';
 
 const ACTION_TONE: Record<ActionTone, string> = {
-  primary:
-    'bg-[image:linear-gradient(90deg,var(--brand-soft-from),var(--brand-soft-via))] text-white shadow-[0_4px_12px_rgba(190,18,60,0.18)]',
-  secondary: 'bg-[rgba(15,23,42,0.07)] text-[color:var(--ink)]',
-  amber: 'bg-[color:var(--amber-bg)] text-[color:var(--amber-fg)]',
-  danger:
-    'bg-[color:var(--danger-bg)] text-[color:var(--danger-fg)] border border-[color:var(--danger-line)]',
+  primary: 'sf-hact--primary',
+  secondary: 'sf-hact--secondary',
+  amber: 'sf-hact--amber',
+  danger: 'sf-hact--danger',
 };
 
-/** 状态角标配色（UI.md §3.13：飞行中 #059669 白字 / 停机坪 #e2e8f0 + ink-soft）。 */
+/** 状态角标配色（V1 甲板：墨 = 飞行中 / 纸灰 = 停机坪 / 警示 = 已删除）。 */
 const STATUS_CLASS = {
-  flying: 'bg-[#059669] text-white',
-  parked: 'bg-[#e2e8f0] text-[color:var(--ink-soft)]',
-  deleted: 'bg-[color:var(--danger-bg)] text-[color:var(--danger-fg)]',
+  flying: 'is-flying',
+  parked: 'is-parked',
+  deleted: 'is-deleted',
 } as const;
 
 /** 棋盘格底（与 MVP `.checkerboard` 同配方：四段 45° 渐变 + 16px 错位）。 */
@@ -115,13 +113,7 @@ function ActionButton({
       aria-busy={loading || undefined}
       disabled={disabled || loading}
       className={cx(
-        // 图标 + 2 字短标签：不截断（P3 修复「驾…/下…/删…」），热区仍 ≥44×44
-        'inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-[14px] px-1',
-        'leading-4 font-bold whitespace-nowrap select-none touch-manipulation',
-        'transition-transform duration-150 ease-[cubic-bezier(.34,1.56,.64,1)] motion-reduce:transition-none',
-        'hover:brightness-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50',
-        '[&>svg]:shrink-0',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-2',
+        'sf-hact',
         ACTION_TONE[tone],
         className,
       )}
@@ -205,17 +197,10 @@ export function HangarCard({
       ref={cardRef as React.RefObject<HTMLElement>}
       role="listitem"
       aria-label={`${plane.name}，${statusLabel}`}
-      className={cx(
-        'flex h-full flex-col gap-2 rounded-[24px] border p-3',
-        'border-[color:var(--paper-line,#e2e8f0)] bg-[color:var(--paper)] shadow-[var(--shadow-soft)]',
-        isTrash && 'opacity-95 saturate-50',
-      )}
+      className={cx('sf-hcard', isTrash && 'is-trash')}
     >
       {/* ---------- 缩略图区：棋盘底 + <img> + 状态角标 ---------- */}
-      <div
-        className="relative aspect-[4/3] w-full overflow-hidden rounded-[14px] p-2"
-        style={CHECKER_STYLE}
-      >
+      <div className="sf-hcard-art" style={CHECKER_STYLE}>
         {/* ---------- 缩略图区：棋盘底 + 缩略图/示例 SVG + 状态角标 ---------- */}
         {plane.isSample || !thumbUrl ? (
           // 示例飞机（isSample / 无 sprite）→ 内联 SVG 小飞机，替代裂图与灰图标
@@ -235,32 +220,20 @@ export function HangarCard({
         <span
           role="img"
           aria-label={`状态：${statusLabel}`}
-          className={cx(
-            'absolute top-2 right-2 inline-flex h-6 items-center rounded-full px-2',
-            'text-[13px] leading-none font-extrabold tracking-wide',
-            STATUS_CLASS[status],
-          )}
+          className={cx('sf-hcard-status', STATUS_CLASS[status])}
         >
           <span aria-hidden="true">{statusLabel}</span>
         </span>
 
         {/* 示例飞机角标（仅本地示例 isSample=true） */}
         {plane.isSample ? (
-          <span className="absolute top-2 left-2 inline-flex h-6 items-center rounded-full bg-[rgba(255,255,255,0.9)] px-2 text-[12px] leading-none font-bold text-[color:var(--ink-soft)]">
-            示例
-          </span>
+          <span className="sf-hcard-demo">示例</span>
         ) : null}
       </div>
 
       {/* ---------- 名称 / 日期 / 逐架同步点 ---------- */}
       <div className="flex min-w-0 items-center gap-1.5">
-        <h3
-          title={plane.name}
-          className={cx(
-            'min-w-0 flex-1 truncate font-bold text-[color:var(--ink)]',
-            compact ? 'text-[16px] leading-[22px]' : 'text-[18px] leading-6',
-          )}
-        >
+        <h3 title={plane.name} className={cx('sf-hcard-name', compact ? 'text-[15px]' : 'text-[16px]')}>
           {plane.name}
         </h3>
         {plane.syncState === 'pending' || plane.syncState === 'pending_delete' ? (
@@ -277,16 +250,13 @@ export function HangarCard({
           />
         ) : null}
       </div>
-      <time
-        dateTime={plane.createdAt}
-        className="text-[12px] leading-4 font-medium tabular-nums text-[color:var(--ink-faint)]"
-      >
+      <time dateTime={plane.createdAt} className="sf-hcard-date">
         {createdAtLabel}
       </time>
 
       {/* ---------- 操作条 ---------- */}
       {isTrash ? (
-        <div className="mt-auto">
+        <div className="sf-hcard-actions">
           <ActionButton
             label="恢复"
             ariaLabel={`恢复 ${plane.name}`}
@@ -300,7 +270,7 @@ export function HangarCard({
           />
         </div>
       ) : (
-        <div className="mt-auto flex flex-wrap gap-1.5">
+        <div className="sf-hcard-actions">
           <ActionButton
             label={launchLabel}
             ariaLabel={`${launchLabel} ${plane.name}`}
@@ -350,11 +320,7 @@ export function HangarCard({
             onClick={onDelete}
             className={cx('grow text-[13px]', compact && 'basis-[calc(50%_-_0.1875rem)]')}
           />
-          {piloting ? (
-            <p className="basis-full text-[12px] leading-4 text-[color:var(--ink-faint)]">
-              驾驶中，先退出驾驶才能删除
-            </p>
-          ) : null}
+          {piloting ? <p>驾驶中，先退出驾驶才能删除</p> : null}
         </div>
       )}
     </article>

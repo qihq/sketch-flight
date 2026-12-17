@@ -19,7 +19,8 @@ export interface ModalProps {
   open: boolean;
   onClose(): void;
   title?: string;
-  variant: 'sheet' | 'dialog';
+  /** dialog = 居中弹窗；sheet = 手机底部抽屉；deck = 全屏工作台（机库 V1 甲板） */
+  variant: 'sheet' | 'dialog' | 'deck';
   children: React.ReactNode;
   maxHeightVh?: number;
 }
@@ -132,6 +133,26 @@ export function Modal({
 
   if (!open) return null;
 
+  // 全屏工作台变体：无遮罩、无面板标题，由 children 自己组织页面（仍保留焦点陷阱 / ESC / 滚动锁）
+  if (variant === 'deck') {
+    const deck = (
+      <div className="fixed inset-0 z-40 overflow-hidden" onKeyDown={handleKeyDown}>
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={ariaLabel ?? title ?? '全屏面板'}
+          tabIndex={-1}
+          className={cx('h-full w-full overflow-hidden outline-none', className)}
+        >
+          {children}
+        </div>
+      </div>
+    );
+    if (typeof document === 'undefined') return deck;
+    return createPortal(deck, document.body);
+  }
+
   const panel = (
     <div
       className={cx(
@@ -162,10 +183,10 @@ export function Modal({
         style={{ maxHeight: `${maxHeightVh}vh` }}
         className={cx(
           'relative flex w-full max-w-[560px] flex-col overflow-hidden outline-none',
-          'bg-[color:var(--glass-bg-strong)] backdrop-blur-[var(--glass-blur)]',
-          'border border-[rgba(255,255,255,0.7)] shadow-[var(--glass-shadow)]',
+          'bg-[color:var(--glass-bg-strong)]',
+          'border-[1.5px] border-[color:var(--ink)] shadow-[var(--cut-lg)]',
           'animate-bounce-in motion-reduce:animate-none',
-          variant === 'sheet' ? 'rounded-t-[28px] sm:rounded-[28px]' : 'rounded-[28px]',
+          variant === 'sheet' ? 'rounded-t-[20px] sm:rounded-[20px]' : 'rounded-[20px]',
           className,
         )}
       >

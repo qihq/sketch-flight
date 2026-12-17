@@ -1,20 +1,14 @@
 /**
- * HangarDialog —— 数字机库弹窗（CONTRACT §A.1 `web/src/hangar/HangarDialog.tsx`；UI.md §2.5）
+ * HangarDialog —— 数字机库（V1 甲板 · 纸飞机工坊）
  *
- * 形态（UI.md §2.5 / 图 5）：
- *   - 手机 <768：底部抽屉（`Modal variant="sheet"` → `rounded-t-[28px]` + 顶部拖拽把手）；
- *   - 平板/桌面：居中弹窗，`max-height: 85vh`，内部滚动（Modal 自带 scroll lock / 焦点陷阱）；
- *   - 标题区：`Warehouse` 图标 + 数字机库（Modal 标题，28→22px 见交付说明）+ 副标题
- *     「共 N 架 · 已同步 / 待同步 N / 同步中…」+ `SyncBadge`；
- *   - 分段器「机库 / 回收站」（`role="tablist"`，切换只换列表不关弹窗）；
- *   - 卡片网格 2 列（手机）/ 3 列（≥768，AC-13）；
- *   - 底部快捷条：主按钮「画一架新飞机」；删除二次确认条 / 驾驶中拦截条替换快捷条。
+ * 形态：全屏工作台（Modal variant="deck"，保留焦点陷阱 / ESC / 滚动锁 / 焦点还原）。
+ *   - 左侧导航轨：天空 / 画室 / 机库（当前）；
+ *   - 顶栏：标题 + 同步状态 + 同步徽章 + 「画一架」；
+ *   - 内容区：标题与统计 + 机库 / 回收站分段器 + 状态筛选（全部 / 飞行中 / 停机坪）+ 密集网格；
+ *   - 底部快捷条：默认「画一架新飞机 / 关闭」，删除二次确认条与驾驶中拦截条替换快捷条。
  *
- * 纯展示：**不**读写 IndexedDB、不 fetch、不调 sync —— 数据与同步状态全部由壳层经 props 注入，
+ * 纯展示：不读写 IndexedDB、不 fetch、不调 sync —— 数据与同步状态全部由壳层经 props 注入，
  * 所有副作用（召回/起飞、驾驶、下载 PNG、删除、恢复、手动同步）都只触发回调。
- *
- * props 权威 = CONTRACT §B.13 `HangarDialogProps`（逐字实现）；数据/防重复点击等 5 个
- * 附加 props 为可选，缺省行为与契约一致（见 `HangarDialogProps` 注释）。
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Plane, SyncSnapshot } from '../types';
@@ -22,12 +16,15 @@ import {
   AlertTriangle,
   BigButton,
   Brush,
-  cx,
   EmptyState,
   Modal,
   PackageOpen,
+  Plane as PlaneGlyph,
+  Plus,
   RefreshCw,
   Warehouse,
+  X,
+  cx,
 } from '../ui';
 import { HangarCard, formatPlaneDate } from './HangarCard';
 import { HangarGrid } from './HangarGrid';
@@ -80,6 +77,15 @@ export interface HangarDialogProps {
 /** 底部条状态机：默认快捷条 → 删除确认条 / 驾驶中拦截条 → 关闭后回到快捷条。 */
 type BottomHint = { kind: 'confirm'; plane: Plane } | { kind: 'blocked'; plane: Plane } | null;
 
+/** 机库状态筛选（V1 甲板新增的浏览维度，纯本地 UI 状态）。 */
+type StatusFilter = 'all' | 'flying' | 'parked';
+
+const STATUS_FILTERS: readonly { id: StatusFilter; label: string }[] = [
+  { id: 'all', label: '全部' },
+  { id: 'flying', label: '飞行中' },
+  { id: 'parked', label: '停机坪' },
+];
+
 export function HangarDialog({
   open,
   profileId,
@@ -109,10 +115,11 @@ export function HangarDialog({
   const confirmTitleId = `${uid}-confirm-title`;
 
   const [hint, setHint] = useState<BottomHint>(null);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   /** 默认焦点放在「取消」（危险操作不把焦点落在删除上，UI.md §3.12） */
   const cancelRef = useRef<HTMLButtonElement | null>(null);
 
-  /* 关闭 / 切档案 / 切页签时清空底部条，避免残留待确认的删除 */
+  /* 关闭 / 切档案时清空底部条与筛选，避免残留待确认的删除 */
   useEffect(() => {
     if (!open) setHint(null);
   }, [open]);
@@ -131,10 +138,17 @@ export function HangarDialog({
     () => trashPlanes ?? planes.filter((plane) => plane.deletedAt !== null),
     [planes, trashPlanes],
   );
+  const visiblePlanes = useMemo(() => {
+    if (statusFilter === 'all') return activePlanes;
+    return activePlanes.filter((plane) =>
+      statusFilter === 'flying' ? plane.isActive : !plane.isActive,
+    );
+  }, [activePlanes, statusFilter]);
 
   const syncView = describeSync(syncSnapshot);
   const thumbFor = thumbUrlFor ?? ((plane: Plane): string | null => plane.spriteUrl);
   const hangarCount = activePlanes.length;
+  const flyingCount = activePlanes.filter((plane) => plane.isActive).length;
 
   const handleDeleteRequest = (plane: Plane): void => {
     if (pilotPlaneId === plane.id) {
@@ -161,27 +175,22 @@ export function HangarDialog({
         role="group"
         aria-labelledby={confirmTitleId}
         aria-describedby={descId}
-        className="flex flex-col gap-2"
+        style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
       >
-        <p
-          id={confirmTitleId}
-          className="text-[16px] leading-6 font-bold text-[color:var(--ink)]"
-        >
-          删除「{hint.plane.name}」？
-        </p>
-        <p id={descId} className="text-[14px] leading-5 text-[color:var(--ink-soft)]">
-          删除后会进回收站，随时可以恢复。
-        </p>
-        <div className="flex gap-2">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <p id={confirmTitleId} style={{ fontSize: 16, lineHeight: '24px', fontWeight: 700 }}>
+            删除「{hint.plane.name}」？
+          </p>
+          <p id={descId} style={{ fontSize: 14, lineHeight: '20px', color: 'var(--ink-soft)' }}>
+            删除后会进回收站，随时可以恢复。
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
           <button
             ref={cancelRef}
             type="button"
             onClick={() => setHint(null)}
-            className={cx(
-              'min-h-12 min-w-11 flex-1 rounded-[14px] px-3 text-[16px] font-bold select-none touch-manipulation',
-              'border border-[color:var(--paper-line,#e2e8f0)] bg-[color:var(--paper)] text-[color:var(--ink)]',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-2',
-            )}
+            className="sf-btn sf-btn--ghost sf-hangar-foot-btn"
           >
             取消
           </button>
@@ -189,41 +198,45 @@ export function HangarDialog({
             type="button"
             onClick={confirmDelete}
             disabled={deletingPlaneId === hint.plane.id}
-            className={cx(
-              'inline-flex min-h-12 min-w-11 flex-1 items-center justify-center gap-2 rounded-[14px] px-3',
-              'border border-[color:var(--danger-line)] bg-[color:var(--danger-bg)] text-[16px] font-extrabold',
-              'text-[color:var(--danger-fg)] select-none touch-manipulation disabled:opacity-60',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-2',
-            )}
+            className="sf-btn sf-hangar-foot-btn"
+            style={{
+              background: 'var(--danger-bg)',
+              borderColor: 'var(--danger-line)',
+              color: 'var(--danger-fg)',
+            }}
           >
-            {deletingPlaneId === hint.plane.id ? (
-              <RefreshCw size={18} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
-            ) : null}
             {deletingPlaneId === hint.plane.id ? '删除中…' : '删除'}
           </button>
         </div>
       </div>
     ) : hint?.kind === 'blocked' ? (
-      <div role="alert" className="flex flex-col gap-2">
-        <p className="flex items-start gap-2 text-[14px] leading-5 font-medium text-[color:var(--amber-fg)]">
-          <AlertTriangle size={18} aria-hidden="true" className="mt-0.5 shrink-0" />
+      <div role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <p
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 8,
+            fontSize: 14,
+            lineHeight: '20px',
+            fontWeight: 600,
+            color: 'var(--amber-fg)',
+          }}
+        >
+          <AlertTriangle size={18} aria-hidden="true" style={{ flex: 'none', marginTop: 2 }} />
           这架飞机正在驾驶中，请先切换或退出驾驶。
         </p>
         <button
           ref={cancelRef}
           type="button"
           onClick={() => setHint(null)}
-          className={cx(
-            'min-h-11 w-full rounded-[14px] px-3 text-[16px] font-bold select-none touch-manipulation',
-            'bg-[color:var(--amber-bg)] text-[color:var(--amber-fg)]',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-2',
-          )}
+          className="sf-btn sf-hangar-foot-btn"
+          style={{ background: 'var(--amber-bg)', borderColor: 'transparent', color: 'var(--amber-fg)' }}
         >
           知道了
         </button>
       </div>
     ) : (
-      <div className="flex items-center gap-2">
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flex: 1 }}>
         {onCreate ? (
           <BigButton
             variant="primary"
@@ -242,152 +255,220 @@ export function HangarDialog({
       </div>
     );
 
+  const emptyState =
+    statusFilter === 'all' ? (
+      <EmptyState
+        icon={<PackageOpen size={28} aria-hidden="true" />}
+        title="机库里还没有飞机，快去画一架吧！"
+        desc={onCreate ? '画好的飞机会自动出现在这里。' : undefined}
+        action={onCreate ? { label: '画一架新飞机', onClick: onCreate } : undefined}
+      />
+    ) : (
+      <EmptyState
+        icon={<PackageOpen size={28} aria-hidden="true" />}
+        title={statusFilter === 'flying' ? '现在没有飞机在飞' : '停机坪空空的'}
+        desc="切到「全部」看看所有作品。"
+      />
+    );
+
   return (
     <Modal
       open={open}
       onClose={onClose}
-      variant="sheet"
-      maxHeightVh={85}
-      title="数字机库"
-      closeLabel="关闭机库"
+      variant="deck"
       ariaLabel={`数字机库 · ${profileName}`}
-      className={cx(
-        // 手机全宽底部抽屉 → 平板 720 → 桌面 880（覆盖 Modal 默认 max-w-[560px]）
-        '!max-w-none sm:!max-w-[720px] xl:!max-w-[880px]',
-        // 手机拖拽把手（Modal 自研壳无 slot，用 ::before 画 40×4 圆角条）
-        "before:mt-2 before:mb-1 before:h-1 before:w-10 before:shrink-0 before:self-center before:rounded-full before:bg-[rgba(15,23,42,0.18)] before:content-[''] sm:before:hidden",
-      )}
+      closeLabel="关闭机库"
+      className="sf-hangar-modal"
     >
-      {/* ---------- 错误条（拉取失败 C-61「再试一次」） ---------- */}
-      {error ? (
-        <div
-          role="alert"
-          className="mb-3 flex items-center gap-2 rounded-[14px] border border-[color:var(--danger-line)] bg-[color:var(--danger-bg)] px-3 py-2"
-        >
-          <AlertTriangle size={18} aria-hidden="true" className="shrink-0 text-[color:var(--danger-fg)]" />
-          <p className="min-w-0 flex-1 text-[14px] leading-5 text-[color:var(--danger-fg)]">{error}</p>
-          <button
-            type="button"
-            onClick={onRetrySync}
-            className="min-h-11 shrink-0 rounded-full px-3 text-[14px] font-bold text-[color:var(--danger-fg)] underline select-none touch-manipulation"
-          >
-            再试一次
+      <div className="sf-hangar">
+        {/* ---------- 左侧导航轨 ---------- */}
+        <aside className="sf-rail sf-hangar-rail" aria-label="机库导航">
+          <span className="sf-rail-brand" aria-hidden="true">
+            <Warehouse size={20} />
+          </span>
+          <button type="button" className="sf-rail-btn" onClick={onClose}>
+            <PlaneGlyph size={20} />
+            <span>天空</span>
           </button>
-        </div>
-      ) : null}
-
-      {/* ---------- 标题区副行：图标 + 共 N 架 · 同步状态 + 徽章 ---------- */}
-      <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span
-          aria-hidden="true"
-          className="grid size-9 shrink-0 place-items-center rounded-[12px] bg-[color:var(--accent-bg)] text-[color:var(--accent)]"
-        >
-          <Warehouse size={20} />
-        </span>
-        <p className="min-w-0 flex-1 text-[14px] leading-5 font-medium text-[color:var(--ink-soft)]">
-          {profileName ? `${profileName} · ` : ''}
-          <span className="tabular-nums">共 {hangarCount} 架</span>
-          {' · '}
-          {syncView.subtitle}
-        </p>
-        <SyncBadge snapshot={syncSnapshot} onClick={onRetrySync} />
-      </div>
-
-      {/* ---------- 分段器：机库 / 回收站（C-56） ---------- */}
-      <div
-        role="tablist"
-        aria-label="机库视图"
-        className="mb-3 flex h-12 shrink-0 gap-1 rounded-full bg-[rgba(15,23,42,0.06)] p-1"
-      >
-        {tabItems.map((item) => {
-          const selected = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              id={`${uid}-tab-${item.id}`}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              aria-controls={`${uid}-panel-${item.id}`}
-              tabIndex={selected ? 0 : -1}
-              onClick={() => onTabChange(item.id)}
-              className={cx(
-                'min-h-11 flex-1 rounded-full px-3 text-[16px] font-bold select-none touch-manipulation',
-                'transition-[background-color,box-shadow,color] duration-150 motion-reduce:transition-none',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-2',
-                selected
-                  ? 'bg-white text-[color:var(--ink)] shadow-[var(--shadow-soft)]'
-                  : 'text-[color:var(--ink-soft)]',
-              )}
-            >
-              {item.label}
-              <span className="ml-1 text-[14px] font-bold tabular-nums">{item.count}</span>
+          {onCreate ? (
+            <button type="button" className="sf-rail-btn" onClick={onCreate}>
+              <Brush size={20} />
+              <span>画室</span>
             </button>
-          );
-        })}
-      </div>
+          ) : null}
+          <button type="button" className="sf-rail-btn" aria-current="page">
+            <Warehouse size={20} />
+            <span>机库</span>
+          </button>
+        </aside>
 
-      {/* ---------- 机库 tabpanel ---------- */}
-      <div
-        role="tabpanel"
-        id={`${uid}-panel-hangar`}
-        aria-labelledby={`${uid}-tab-hangar`}
-        hidden={tab !== 'hangar'}
-      >
-        <HangarGrid
-          planes={activePlanes}
-          ariaLabel="机库作品"
-          loading={loading}
-          emptyState={
-            <EmptyState
-              icon={<PackageOpen size={28} aria-hidden="true" />}
-              title="机库里还没有飞机，快去画一架吧！"
-              desc={onCreate ? '画好的飞机会自动出现在这里。' : undefined}
-              action={onCreate ? { label: '画一架新飞机', onClick: onCreate } : undefined}
-            />
-          }
-          renderCard={(plane) => (
-            <HangarCard
-              plane={plane}
-              thumbUrl={thumbFor(plane)}
-              createdAtLabel={formatPlaneDate(plane.createdAt)}
-              piloting={pilotPlaneId === plane.id}
-              deleting={deletingPlaneId === plane.id}
-              downloading={downloadingPlaneId === plane.id}
-              onRecallOrLaunch={() => onRecallOrLaunch(plane.id)}
-              onPilot={() => onPilot(plane.id)}
-              onDownload={() => onDownload(plane.id)}
-              onDelete={() => handleDeleteRequest(plane)}
-            />
-          )}
-        />
-      </div>
+        <div className="sf-hangar-main">
+          {/* ---------- 顶栏 ---------- */}
+          <header className="sf-hangar-top">
+            <button
+              type="button"
+              className="sf-iconbtn sf-only-sm"
+              aria-label="关闭机库"
+              onClick={onClose}
+            >
+              <X size={18} />
+            </button>
+            <div className="sf-studio-title">
+              <b>数字机库</b>
+              <small>{profileName} 的作品 · 存在家里的 NAS 上</small>
+            </div>
+            <span className="sf-spacer" />
+            <button
+              type="button"
+              className="sf-chip sf-top-extra"
+              onClick={onRetrySync}
+              aria-label="立即同步机库"
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              <span>{syncView.subtitle}</span>
+            </button>
+            <SyncBadge snapshot={syncSnapshot} onClick={onRetrySync} />
+            {onCreate ? (
+              <button type="button" className="sf-btn sf-btn--primary" onClick={onCreate}>
+                <Plus size={18} aria-hidden="true" />
+                <span>画一架</span>
+              </button>
+            ) : null}
+          </header>
 
-      {/* ---------- 回收站 tabpanel ---------- */}
-      <div
-        role="tabpanel"
-        id={`${uid}-panel-trash`}
-        aria-labelledby={`${uid}-tab-trash`}
-        hidden={tab !== 'trash'}
-      >
-        <TrashView
-          planes={deletedPlanes}
-          loading={loading}
-          thumbUrlFor={thumbUrlFor}
-          restoringPlaneId={deletingPlaneId}
-          onRestore={(planeId) => onRestore(planeId)}
-        />
-      </div>
+          <div className="sf-hangar-scroll">
+            <div className="sf-hangar-head">
+              <div>
+                <p className="sf-eyebrow">HANGAR · {String(hangarCount).padStart(2, '0')} PLANES</p>
+                <h1 className="sf-hangar-title">「每一架都是他画的。」</h1>
+              </div>
+              <div className="sf-hangar-stats" aria-hidden="true">
+                <span>
+                  <b>{hangarCount}</b>
+                  <small>架飞机</small>
+                </span>
+                <span>
+                  <b>{flyingCount}</b>
+                  <small>架在飞</small>
+                </span>
+                <span>
+                  <b>{deletedPlanes.length}</b>
+                  <small>回收站</small>
+                </span>
+              </div>
+            </div>
+            <p className="sf-hangar-lede">
+              点「起飞」它会飞进客厅大屏，「驾驶」可以自己开；删掉的会先进回收站，随时能找回来。
+            </p>
 
-      {/* ---------- 底部快捷条 / 确认条（sticky 贴面板底） ---------- */}
-      <div
-        className={cx(
-          'sticky bottom-0 z-10 -mx-6 -mb-6 mt-4 border-t border-[rgba(15,23,42,0.08)]',
-          'bg-[color:var(--glass-bg-strong)] px-6 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]',
-          'backdrop-blur-[var(--glass-blur)]',
-        )}
-      >
-        {footer}
+            {/* ---------- 错误条（拉取失败 C-61「再试一次」） ---------- */}
+            {error ? (
+              <div role="alert" className="sf-alert">
+                <AlertTriangle size={18} aria-hidden="true" style={{ flex: 'none', color: 'var(--danger-fg)' }} />
+                <p>{error}</p>
+                <button type="button" onClick={onRetrySync}>
+                  再试一次
+                </button>
+              </div>
+            ) : null}
+
+            {/* ---------- 分段器（机库 / 回收站）+ 状态筛选 ---------- */}
+            <div className="sf-hangar-filters">
+              <div className="sf-tabs" role="tablist" aria-label="机库视图">
+                {tabItems.map((item) => {
+                  const selected = tab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      id={`${uid}-tab-${item.id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      aria-controls={`${uid}-panel-${item.id}`}
+                      tabIndex={selected ? 0 : -1}
+                      onClick={() => onTabChange(item.id)}
+                      className="sf-tab"
+                    >
+                      {item.label}
+                      <span className="sf-num" aria-hidden="true">
+                        {item.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {tab === 'hangar' ? (
+                <div role="group" aria-label="按状态筛选" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {STATUS_FILTERS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="sf-chip"
+                      aria-pressed={statusFilter === item.id}
+                      onClick={() => setStatusFilter(item.id)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
+              <span className="sf-spacer" />
+              <span style={{ fontSize: 12, color: 'var(--mute)' }}>
+                {tab === 'hangar' ? '按最近起飞排序' : '删除的飞机会先放在这里'}
+              </span>
+            </div>
+
+            {/* ---------- 机库 tabpanel ---------- */}
+            <div
+              role="tabpanel"
+              id={`${uid}-panel-hangar`}
+              aria-labelledby={`${uid}-tab-hangar`}
+              hidden={tab !== 'hangar'}
+            >
+              <HangarGrid
+                planes={visiblePlanes}
+                ariaLabel="机库作品"
+                loading={loading}
+                emptyState={emptyState}
+                renderCard={(plane) => (
+                  <HangarCard
+                    plane={plane}
+                    thumbUrl={thumbFor(plane)}
+                    createdAtLabel={formatPlaneDate(plane.createdAt)}
+                    piloting={pilotPlaneId === plane.id}
+                    deleting={deletingPlaneId === plane.id}
+                    downloading={downloadingPlaneId === plane.id}
+                    onRecallOrLaunch={() => onRecallOrLaunch(plane.id)}
+                    onPilot={() => onPilot(plane.id)}
+                    onDownload={() => onDownload(plane.id)}
+                    onDelete={() => handleDeleteRequest(plane)}
+                  />
+                )}
+              />
+            </div>
+
+            {/* ---------- 回收站 tabpanel ---------- */}
+            <div
+              role="tabpanel"
+              id={`${uid}-panel-trash`}
+              aria-labelledby={`${uid}-tab-trash`}
+              hidden={tab !== 'trash'}
+            >
+              <TrashView
+                planes={deletedPlanes}
+                loading={loading}
+                thumbUrlFor={thumbUrlFor}
+                restoringPlaneId={deletingPlaneId}
+                onRestore={(planeId) => onRestore(planeId)}
+              />
+            </div>
+          </div>
+
+          {/* ---------- 底部快捷条 / 确认条 ---------- */}
+          <footer className={cx('sf-hangar-foot')}>{footer}</footer>
+        </div>
       </div>
     </Modal>
   );

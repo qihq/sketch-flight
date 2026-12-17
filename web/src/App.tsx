@@ -53,7 +53,7 @@ import {
 } from './lib/settings'
 import { playEngine, setMuted as setAudioMuted } from './lib/audio'
 import { applyUpdate, getPwaState, subscribePwa } from './pwa'
-import { Modal, OfflineBadge, ToastHost, pushToast } from './ui'
+import { Modal, ToastHost, pushToast } from './ui'
 import { SkyScreen } from './sky/SkyScreen'
 import { ScreenView } from './screen/ScreenView'
 import { StudioOverlay } from './studio/StudioOverlay'
@@ -61,7 +61,6 @@ import { LaunchFlow } from './launch/LaunchFlow'
 import type { LaunchHandoffExtras } from './launch/LaunchFlow'
 import { HangarDialog } from './hangar/HangarDialog'
 import type { HangarTab } from './hangar/HangarDialog'
-import { describeSync } from './hangar/SyncBadge'
 import { ProfilePicker } from './profile/ProfilePicker'
 import type { SkyEngine, SkyPlane } from './engine/skyEngine'
 
@@ -868,9 +867,6 @@ export default function App(): ReactElement {
     [spriteUrls],
   )
 
-  const syncView = useMemo(() => describeSync(syncSnapshot), [syncSnapshot])
-  const showOfflineBadge = syncView.state === 'offline' || syncView.state === 'pending' || syncView.state === 'error'
-
   // ==========================================================================
   // 路由分发
   // ==========================================================================
@@ -929,44 +925,8 @@ export default function App(): ReactElement {
   }
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[var(--sky-top)] text-ink">
-      {/* 天空渐变底色（四套主题 token 驱动；SkyScreen 内部再叠一层，同色不打架） */}
-      <div aria-hidden="true" className="sky-gradient absolute inset-0" />
+    <div className="relative h-full w-full overflow-hidden bg-[color:var(--paper)] text-ink">
       <div className="relative z-10 h-full w-full">{main}</div>
-
-      {/* 顶栏档案入口：SkyScreen 未把 onSwitchProfile 透传给 SkyHud，
-          这里在右下角补一个常驻档案胶囊（避开底部 Dock 与安全区） */}
-      {ready && (
-        <>
-          <button
-            type="button"
-            onClick={() => setProfileSwitchOpen(true)}
-            aria-label={`切换档案，当前 ${activeProfile.name}`}
-            className="glass-pill absolute right-[calc(var(--safe-right)+12px)] bottom-[calc(var(--safe-bottom)+16px)] z-20 flex min-h-[44px] items-center gap-2 rounded-pill border border-[color:var(--glass-border)] bg-[color:var(--glass-bg)] px-3 py-1.5 shadow-[var(--glass-shadow)] backdrop-blur-[var(--glass-blur)]"
-          >
-            <span
-              aria-hidden="true"
-              className="grid size-7 place-items-center rounded-full text-[16px]"
-              style={{ backgroundColor: `${activeProfile.color}33` }}
-            >
-              {activeProfile.avatar}
-            </span>
-            <span className="max-w-[6rem] truncate text-meta font-bold text-[color:var(--ink)]">
-              {activeProfile.name}
-            </span>
-          </button>
-
-          {showOfflineBadge && (
-            <div className="absolute left-[calc(var(--safe-left)+12px)] bottom-[calc(var(--safe-bottom)+16px)] z-20">
-              <OfflineBadge
-                state={syncView.state}
-                pendingCount={syncView.pendingCount}
-                onClick={handleManualSync}
-              />
-            </div>
-          )}
-        </>
-      )}
 
       {/* ---------------- 全屏业务弹窗（仅在主视图 ready 时挂载） ---------------- */}
       {ready && (
@@ -976,6 +936,7 @@ export default function App(): ReactElement {
             open={studioOpen}
             onClose={handleCloseStudio}
             onRequestLaunch={handleRequestLaunch}
+            onOpenHangar={handleOpenHangar}
           />
 
           <LaunchFlow
