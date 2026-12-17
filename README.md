@@ -7,9 +7,9 @@
 > record an engine sound, and hit **Launch** — the plane takes off with a colorful contrail into a
 > storybook-style 2D sky, **streamed live to the living-room TV**, with every drawing archived in a NAS "digital hangar".
 
-**当前版本：v2.0.1（2026-12-08）** —— 画室四层画布 + 四种笔刷 / 油漆桶 / 贴纸 / 6 套临摹模板、纸画去底擦除与还原精修、4 种飞行风格与天气彩蛋、`/screen` 兄弟同屏互动。v2.0.1 修复「手机/PWA 升级后仍显示旧版本」：SW 主动检查更新 + 天空 HUD 版本号 + 「发现新版本，点这里更新」。v1 部署可直接升级：数据库启动时自动幂等补列，无需手工迁移。变更见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
+**当前版本：v2.1.0（2026-12-17）** —— 「纸飞机工坊 / Paper Flight Deck」新 UI：天空 → V3 任务卡（上半天实时天空 + 两个大行动 + 大人的设置折叠区）；画室 → V1 甲板（左导航轨 / 工具轨 / 右栏）；机库 → V1 甲板全屏工作台（状态筛选 + 纸卡）。v2 的 4 层画布 / 四笔刷 / 油漆桶 / 贴纸 / 4 种飞行风格 / 天气彩蛋全部保留，数据层未动。变更见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
-**Current version: v2.0.1 (2026-12-08)** — a 4-layer studio with 4 brushes, paint-bucket fill, stamps and 6 tracing templates; cutout erase/restore repair; 4 flight styles with weather surprises; sibling play on `/screen`. v2.0.1 fixes "phone/PWA still shows the old build after upgrade": proactive service-worker update checks, a build version badge in the sky HUD, and a "new version — tap to update" banner. Upgrading an existing v1 deployment is safe: the database is migrated automatically at startup. See [docs/CHANGELOG.md](docs/CHANGELOG.md).
+**Current version: v2.1.0 (2026-12-17)** — the "Paper Flight Deck" UI: the sky becomes a V3 mission card (live sky preview, two big actions, a fold-out grown-ups' settings area); studio and hangar move to V1 deck layouts (nav rail, tool rails, side panel; full-screen hangar workbench with status filters). All v2 features stay (4-layer canvas, 4 brushes, paint bucket, stamps, 4 flight styles, weather surprises); the data layer is untouched. See [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 [中文](#中文) · [English](#english)
 
