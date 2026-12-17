@@ -49,7 +49,7 @@ def test_hello_is_answered_with_welcome(client):
     assert welcome["type"] == "welcome"
     assert welcome["source_client_id"] is None
     payload = welcome["payload"]
-    assert payload["server_version"] == "2.1.1"
+    assert payload["server_version"] == "2.1.2"
     assert payload["heartbeat_s"] == 25
     assert "sky" in payload["topics"]
     assert uuid.UUID(str(welcome["id"]))

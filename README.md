@@ -7,9 +7,9 @@
 > record an engine sound, and hit **Launch** — the plane takes off with a colorful contrail into a
 > storybook-style 2D sky, **streamed live to the living-room TV**, with every drawing archived in a NAS "digital hangar".
 
-**当前版本：v2.1.1（2026-12-17）** —— 「纸飞机工坊 / Paper Flight Deck」新 UI（天空 V3 任务卡 / 画室与机库 V1 甲板）。v2.1.1：3 架示例飞机换上专属绘本风插画（红蜻蜓号 / 彩虹火箭号 / 薄荷鲸鱼艇，机头朝右），修复示例机在天空里像「反着飞」；通用无素材兜底也改为朝右的橙色小喷气机。变更见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
+**当前版本：v2.1.2（2026-12-17）** —— 「纸飞机工坊 / Paper Flight Deck」新 UI（天空 V3 任务卡 / 画室与机库 V1 甲板）。v2.1.2：3 架示例飞机换上图像生成的绘本插画（红蜻蜓号 / 彩虹火箭号 / 薄荷鲸鱼艇，透明 PNG、机头朝右、双翼后掠），修正红蜻蜓号机翼前掠；通用兜底也改为后掠翼的橙色小喷气机。变更见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
-**Current version: v2.1.1 (2026-12-17)** — the "Paper Flight Deck" UI (V3 mission card sky; V1 deck studio and hangar). v2.1.1 gives the three sample planes dedicated storybook-style artwork (Red Dragonfly, Rainbow Rocket, Mint Whale Airship — all nose-right), fixing sample planes that looked like they were flying backwards; the generic no-art fallback is now a nose-right orange jet. See [docs/CHANGELOG.md](docs/CHANGELOG.md).
+**Current version: v2.1.2 (2026-12-17)** — the "Paper Flight Deck" UI (V3 mission card sky; V1 deck studio and hangar), plus freshly generated storybook-style artwork for the three sample planes (Red Dragonfly, Rainbow Rocket, Mint Whale Airship — transparent PNGs, nose-right, swept-back wings; fixes the forward-swept wings on Red Dragonfly). See [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 [中文](#中文) · [English](#english)
 

@@ -2,6 +2,27 @@
 
 遵循语义化版本。日期为 UTC+8。
 
+## v2.1.2 — 2026-12-17
+
+示例飞机插画重做：改用图像生成的高质量绘本插画（透明 PNG），并修正红蜻蜓号机翼前掠的错误。
+
+### 修复与改进
+
+- **红蜻蜓号机翼方向修正**：v2.1.1 的手绘 SVG 里上/下翼与尾翼都朝机头方向前掠（画反了）。新插画机头朝右、双翼后掠向左、尾翼朝左，方向正确。
+- **三张新插画**（`web/public/samples/`，600px 透明 PNG，已去白底并裁切）：
+  - `sample-prop.png` 红蜻蜓号：红双翼 + 蜻蜓大眼 + 金色螺旋桨；
+  - `sample-rocket.png` 彩虹火箭号：彩虹条纹 + 笑脸舷窗 + 红色鼻锥 + 尾焰；
+  - `sample-balloon.png` 薄荷鲸鱼艇：薄荷鲸鱼 + 喷水 + 小吊篮。
+- `web/src/art/samplePlanes.ts` 改为按 `flightStyle` 返回上述 URL（`/samples/*.png`）；机库与天空共用；PWA 预缓存按 `globPatterns` 自动收录（precache 17 项）。
+- 通用兜底 SVG（无素材的非示例飞机）同步改为后掠翼 + 左倾尾翼。
+- 版本号 2.1.2；CHANGELOG / README 更新。
+
+### 已验证
+
+- `tsc --noEmit` 0 error；`vite build` 成功；`pytest` 99 passed；`v2_smoke.py` 27/27。
+- Playwright：机库 3 卡显示新插画；天空示例机按运动方向朝前飞；0 console/page error。
+- NAS 实机升级 v2.1.2 + GitHub 推送。
+
 ## v2.1.1 — 2026-12-17
 
 示例飞机不再「反着飞」：3 架本地示例机（红蜻蜓号 / 彩虹火箭号 / 薄荷鲸鱼艇）换成专属精致插画。
