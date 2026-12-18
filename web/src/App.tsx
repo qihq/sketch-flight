@@ -36,6 +36,7 @@ import {
   putPlane,
 } from './lib/db'
 import { SyncEngine } from './lib/sync'
+import { pullProfilePlanes } from './lib/pull'
 import {
   MAX_PROFILES,
   bootstrapProfiles,
@@ -189,6 +190,8 @@ export default function App(): ReactElement {
   const [screenPlanes, setScreenPlanes] = useState<LocalPlane[]>([])
   const [spriteUrls, setSpriteUrls] = useState<Record<string, string>>({})
   const [planesLoading, setPlanesLoading] = useState(false)
+  /** 下行同步把远端飞机合并进本地库后 +1，触发重新读取（见下方 load effect 的依赖） */
+  const [planesReloadToken, setPlanesReloadToken] = useState(0)
 
   // ---- 画室 / 发射 ----
   const [studioOpen, setStudioOpen] = useState(false)
@@ -334,7 +337,58 @@ export default function App(): ReactElement {
     return () => {
       cancelled = true
     }
-  }, [activeProfile?.id, boot, isScreen])
+  }, [activeProfile?.id, boot, isScreen, planesReloadToken])
+
+  // ==========================================================================
+  // 下行同步（v2.2）：把服务端本档案的飞机合并进本地 IndexedDB（上行仍由 outbox 负责）
+  // ==========================================================================
+
+  const pullRemotePlanes = useCallback(
+    async (announce: boolean): Promise<void> => {
+      const profile = activeProfile
+      if (profile === null) return
+      try {
+        const summary = await pullProfilePlanes(profile.id)
+        if (summary.added > 0 || summary.updated > 0) {
+          setPlanesReloadToken((token) => token + 1)
+        }
+        if (announce) {
+          const changes = summary.added + summary.updated
+          pushToast(
+            changes > 0 ? `已同步：新来 ${summary.added} 架、更新 ${summary.updated} 架` : '已是最新',
+            'success',
+          )
+        }
+      } catch (error) {
+        if (announce) pushToast(`同步失败：${describeError(error)}`, 'error')
+      }
+    },
+    [activeProfile],
+  )
+
+  useEffect(() => {
+    if (isScreen || boot !== 'ready' || activeProfile === null) return
+    let cancelled = false
+    const run = (): void => {
+      if (!cancelled) void pullRemotePlanes(false)
+    }
+    run() // 进档案先拉一次（另一台设备刚画的飞机也能马上看到）
+    const timer = window.setInterval(() => {
+      if (!document.hidden) run()
+    }, 60_000)
+    const onOnline = (): void => run()
+    const onVisible = (): void => {
+      if (!document.hidden) run()
+    }
+    window.addEventListener('online', onOnline)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      window.removeEventListener('online', onOnline)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [isScreen, boot, activeProfile?.id, pullRemotePlanes])
 
   // ==========================================================================
   // /screen：聚合所有档案的飞机（本地只读兜底 → T12 ScreenView 的 initialPlanes；
@@ -455,13 +509,17 @@ export default function App(): ReactElement {
   const handleManualSync = useCallback((): void => {
     void syncEngine
       .flush('manual')
-      .then((result) => {
-        pushToast(result.ok ? '已同步' : '同步没跑完，稍后会自动重试', result.ok ? 'success' : 'error')
+      .then(async (result) => {
+        if (result.ok) {
+          await pullRemotePlanes(true)
+        } else {
+          pushToast('同步没跑完，稍后会自动重试', 'error')
+        }
       })
       .catch((error: unknown) => {
         pushToast(`同步失败：${describeError(error)}`, 'error')
       })
-  }, [syncEngine])
+  }, [syncEngine, pullRemotePlanes])
 
   const handlePlaneTap = useCallback(
     (planeId: string): void => {

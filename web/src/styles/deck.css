@@ -1158,6 +1158,36 @@
 }
 
 /* ==========================================================================
+   v2.2 · 画布最大化（画室顶栏「画布最大化」切换 .is-canvas-max）
+   —— 收起左导航轨 / 右侧面板 / 顶栏次要按钮，把画纸舞台吃满屏幕。
+   ========================================================================== */
+.sf-studio.is-canvas-max .sf-studio-title,
+.sf-studio.is-canvas-max .sf-top-extra,
+.sf-studio.is-canvas-max .sf-studio-top .sf-chip:not(.sf-canvas-max) {
+  display: none;
+}
+.sf-studio.is-canvas-max .sf-studio-top {
+  min-height: 50px;
+  padding: calc(var(--safe-top) + 4px) 12px 4px;
+  gap: 8px;
+}
+@media (min-width: 761px) {
+  .sf-studio.is-canvas-max .sf-studio-rail {
+    display: none;
+  }
+  .sf-studio.is-canvas-max .sf-studio-grid {
+    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-areas: 'tools center';
+    grid-template-rows: minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px 10px calc(var(--safe-bottom) + 8px);
+  }
+  .sf-studio.is-canvas-max .sf-side {
+    display: none;
+  }
+}
+
+/* ==========================================================================
    机库 · V1 甲板（Modal variant="deck"）
    ========================================================================== */
 .sf-hangar-modal {

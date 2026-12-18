@@ -2,6 +2,31 @@
 
 遵循语义化版本。日期为 UTC+8。
 
+## v2.2.0 — 2026-12-18
+
+两件事：**机库会跨设备同步了（新增下行拉取）**，以及**画布可以最大化**。
+
+### 新增：下行同步（服务端 → 本地）
+
+- 之前只有 outbox 上行：每台设备的机库只读自己的 IndexedDB，所以 iPad 上「同步了以后」与电脑的机库内容不一样（服务器 / `/screen` 反而是全集）。现在 `web/src/lib/pull.ts` 负责拉取合并：
+  - 进档案即拉一次；每 60 秒（页面可见时）、`online`、`visibilitychange` 也会拉；「立即同步」= 先 flush 上行，再拉取。
+  - `GET /api/planes?include_deleted=true&with_assets=true`：**服务端 list 新增可选 `with_assets`**（默认 false，保持旧契约「列表 assets 留空」）；一次请求带回素材，避免逐架详情撞 `/api/*` 60 次/分钟限流。
+  - 新飞机落本地 IndexedDB（`syncState=synced`），并把 sprite/audio 下载为本地 blob（离线也能显示 / 出声）；已有飞机按既有 LWW（`pickLwwWinner` / `mergePlane`）合并，保留 rotation / flipH / muted / isSample；本地仍有 pending / inflight outbox 的飞机本轮跳过。
+  - 修 `listPlanes` 分页：响应字段是 `next_cursor`，原代码读 `nextCursor` 恒为 null（>100 架时只拿首页）。
+- `/screen` 仍读服务器全量，不变；示例机（isSample）仍只存本地。
+
+### 新增：画布最大化（画室顶栏 `studio-canvas-max`）
+
+- 顶栏新增「画布最大化 / 还原画布」按钮（`aria-pressed`）。开启时收起：左导航轨、右侧临摹/笔粗面板、顶栏次要按钮（标题 / 临摹线 / 仅笔防误触 / 拍照去白底），只留 返回 / 还原画布 / 准备起飞；工具轨、色盘保留。
+- 实测画纸面积（Chromium 视口）：桌面 1366×1024 874×656 → 1120×840（+64%）；**iPad 1024×768：409×307 → 793×595（+276%）** —— 原来 ≤1180 时右侧面板会掉到下方占 260px 高；手机竖屏不变（宽度已吃满）。
+
+### 验证
+
+- `tsc --noEmit` 0 error；`vite build` 成功；`pytest` 100 passed（新增 `with_assets` 用例）；`v2_smoke.py` 27/27。
+- Playwright 新设备（空 IndexedDB）实测：加载后机库 3（示例）→ 5 架，含服务器拉下来的 2 架（blob 缩略图 naturalWidth 229/187），0 console/pageerror。
+- 画布最大化三视口实测见上；还原后尺寸回原值。
+- NAS 实机升级 v2.2.0 + GitHub 推送。
+
 ## v2.1.2 — 2026-12-17
 
 示例飞机插画重做：改用图像生成的高质量绘本插画（透明 PNG），并修正红蜻蜓号机翼前掠的错误。

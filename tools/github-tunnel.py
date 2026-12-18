@@ -103,7 +103,7 @@ class Tunnel:
             port = struct.unpack("!H", _recv_exact(client, 2))[0]
 
             chan = self.transport.open_channel(
-                "direct-tcpip", (host, port), client.getpeername(), timeout=20
+                "direct-tcpip", (host, port), client.getpeername(), timeout=90
             )
             client.sendall(b"\x05\x00\x00\x01" + b"\x00" * 6)
             client.settimeout(None)

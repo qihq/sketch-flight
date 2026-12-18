@@ -45,6 +45,7 @@ async def list_planes(
     request: Request,
     profile_id: str | None = Query(None),
     include_deleted: bool = Query(False),
+    with_assets: bool = Query(False),
     limit: int = Query(repository.DEFAULT_PAGE_LIMIT, ge=1, le=repository.MAX_PAGE_LIMIT),
     cursor: str | None = Query(None),
 ) -> models.PlaneListOut:
@@ -57,6 +58,13 @@ async def list_planes(
         limit=limit,
         cursor=cursor,
     )
+    # v2.2 下行同步：`with_assets=true` 时一次请求带回素材（/api/* 限流 60/min，
+    # 逐架 GET /api/planes/{id} 会撞限流）。默认 false，保持旧契约「列表 assets 留空」。
+    if with_assets:
+        for item in items:
+            item["assets"] = await db.run_read(
+                repository.list_assets, item["id"], include_deleted=include_deleted
+            )
     return models.PlaneListOut(items=items, next_cursor=next_cursor, total=total)
 
 

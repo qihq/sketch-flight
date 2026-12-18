@@ -1,4 +1,4 @@
-# 彩绘飞翔 · API 参考（v2.1.2 / api_version 1）
+# 彩绘飞翔 · API 参考（v2.2.0 / api_version 1）
 
 后端为单进程 FastAPI，同域托管前端静态资源，因此**前端一律用相对路径**（`/api/...`、`/media/...`）即可，无跨域配置。
 端点总数 **17**（2 个系统端点 + 15 个业务端点）+ 1 个 WebSocket。
@@ -30,7 +30,7 @@
 | 4 | POST | `/api/profiles` | `{name,color,avatar,sort?}` | `201` `{profile}` | `400 INVALID_NAME/INVALID_REQUEST`、`403`、`409 QUOTA_PROFILES` |
 | 5 | PATCH | `/api/profiles/{id}` | `If-Match` + `{name?,color?,avatar?,sort?}` | `200` `{profile}` | `400`、`403`、`404`、`409 STALE_VERSION`、`410 PROFILE_DELETED` |
 | 6 | DELETE | `/api/profiles/{id}?cascade=` | `cascade=true` 才级联 | `200` `{deleted_planes}` | `403`、`404`、`409 PROFILE_NOT_EMPTY` |
-| 7 | GET | `/api/planes` | `profile_id?`,`include_deleted?`,`limit`,`cursor` | `200` `{items,next_cursor,total}` | `400`、`403`、`404 PROFILE_NOT_FOUND` |
+| 7 | GET | `/api/planes` | `profile_id?`,`include_deleted?`,`with_assets?`,`limit`,`cursor` | `200` `{items,next_cursor,total}` | `400`、`403`、`404 PROFILE_NOT_FOUND` |
 | 8 | POST | `/api/planes` | 全字段（`id/client_id/profile_id/name/trail_color/sound_kind/flight_style?/contrail_color?/active/created_at/updated_at`） | `201` `{plane,created:true}`；同 `client_id` 已存在 → `200` `{plane,created:false}` | `400`、`403`、`404`、`409 QUOTA_PLANES` |
 | 9 | GET | `/api/planes/{id}` | `include_deleted?` | `200` `{plane,assets}` | `403`、`404 PLANE_NOT_FOUND`、`410 PLANE_DELETED` |
 | 10 | PATCH | `/api/planes/{id}` | `If-Match` + `{name?,trail_color?,sound_kind?,flight_style?,contrail_color?,active?,updated_at?}` | `200` `{plane}` | `400`、`403`、`404`、`409 STALE_VERSION`、`410` |

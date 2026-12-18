@@ -129,6 +129,46 @@ const PORTRAIT_QUERY = '(max-width: 767.98px) and (orientation: portrait)'
 const DRAFT_SAVE_DEBOUNCE_MS = 2000
 const CUTOUT_RECALC_THROTTLE_MS = 60
 
+/** v2.2：画布最大化 / 还原图标（四角张开或收拢）。内联绘制，不依赖图标库。 */
+function ExpandIcon({
+  shrink = false,
+  size = 17,
+}: {
+  shrink?: boolean
+  size?: number
+}): React.ReactElement {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {shrink ? (
+        <>
+          <path d="M9 4v5H4" />
+          <path d="M15 4v5h5" />
+          <path d="M9 20v-5H4" />
+          <path d="M15 20v-5h5" />
+        </>
+      ) : (
+        <>
+          <path d="M4 9V4h5" />
+          <path d="M20 9V4h-5" />
+          <path d="M4 15v5h5" />
+          <path d="M20 15v5h-5" />
+        </>
+      )}
+    </svg>
+  )
+}
+
 interface RefLike<T> {
   current: T | null
 }
@@ -222,6 +262,8 @@ export function StudioOverlay({
   const [recalcing, setRecalcing] = useState(false)
   /** 临摹模板面板是否展开（V1 甲板：右侧常驻面板，默认打开）。 */
   const [guidePanelOpen, setGuidePanelOpen] = useState(true)
+  /** v2.2：画布最大化 —— 收起导航轨 / 右侧面板 / 顶栏次要按钮，把画纸放大。 */
+  const [canvasMax, setCanvasMax] = useState(false)
   /** 拍照 / 相册导入的隐藏 input。 */
   const photoInputRef = useRef<HTMLInputElement | null>(null)
   /** 正在调整的贴纸（null = 选择条 / 普通绘画）。 */
@@ -769,7 +811,7 @@ export function StudioOverlay({
       role="dialog"
       aria-modal={open ? 'true' : undefined}
       aria-label="画室"
-      className={open ? 'sf-studio' : 'hidden'}
+      className={open ? (canvasMax ? 'sf-studio is-canvas-max' : 'sf-studio') : 'hidden'}
     >
       {/* ---------- 左侧导航轨 ---------- */}
       <aside className="sf-rail sf-studio-rail" aria-label="画室导航">
@@ -815,6 +857,19 @@ export function StudioOverlay({
             <small>自动保存 · {state.showGuide ? '临摹线开着' : '临摹线关着'}</small>
           </div>
           <span className="sf-spacer" />
+          <button
+            type="button"
+            className="sf-chip sf-canvas-max"
+            data-testid="studio-canvas-max"
+            aria-pressed={canvasMax}
+            aria-label={
+              canvasMax ? '还原画布：显示两侧面板' : '画布最大化：收起两侧面板，放大画纸'
+            }
+            onClick={() => setCanvasMax((value) => !value)}
+          >
+            <ExpandIcon shrink={canvasMax} />
+            <span>{canvasMax ? '还原画布' : '画布最大化'}</span>
+          </button>
           <button
             type="button"
             className="sf-chip"

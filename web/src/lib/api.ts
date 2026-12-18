@@ -652,6 +652,8 @@ export async function deleteProfile(
 
 export interface ListPlanesOpts {
   includeDeleted?: boolean
+  /** v2.2 下行同步：请求服务端在列表里直接带 assets（默认 false = 旧行为，assets 留空） */
+  withAssets?: boolean
   limit?: number
   cursor?: string | null
 }
@@ -661,13 +663,16 @@ export async function listPlanes(profileId: string | null, opts: ListPlanesOpts 
     // 契约：profileId 为 null 时「不带」该参数（= 全部档案，供 /screen）；绝不发空串
     profile_id: profileId === null ? undefined : profileId,
     include_deleted: opts.includeDeleted === true ? 'true' : undefined,
+    with_assets: opts.withAssets === true ? 'true' : undefined,
     limit: opts.limit,
     cursor: opts.cursor ?? undefined,
   })
   const raw = await sendJson<Record<string, unknown>>(`/api/planes${query}`, { method: 'GET' })
+  // 响应是 snake_case，未经 `toCamel`；兼容两种写法（原实现只读 nextCursor → 分页恒失效）
+  const nextCursorRaw = raw.nextCursor ?? raw.next_cursor
   return {
     items: asArray(raw.items).map(planeFromWire),
-    nextCursor: typeof raw.nextCursor === 'string' ? raw.nextCursor : null,
+    nextCursor: typeof nextCursorRaw === 'string' ? nextCursorRaw : null,
     total: asNumber(raw.total, 0),
   }
 }
@@ -950,6 +955,8 @@ function planeFromWire(raw: unknown): Plane {
     flipH: toBool(o.flipH),
     muted: toBool(o.muted),
     syncState: 'synced',
+    // list?with_assets=true / detail 端点才带；缺省时为空数组
+    assets: asArray(o.assets).map(assetFromWire),
   }
 }
 

@@ -7,9 +7,9 @@
 > record an engine sound, and hit **Launch** — the plane takes off with a colorful contrail into a
 > storybook-style 2D sky, **streamed live to the living-room TV**, with every drawing archived in a NAS "digital hangar".
 
-**当前版本：v2.1.2（2026-12-17）** —— 「纸飞机工坊 / Paper Flight Deck」新 UI（天空 V3 任务卡 / 画室与机库 V1 甲板）。v2.1.2：3 架示例飞机换上图像生成的绘本插画（红蜻蜓号 / 彩虹火箭号 / 薄荷鲸鱼艇，透明 PNG、机头朝右、双翼后掠），修正红蜻蜓号机翼前掠；通用兜底也改为后掠翼的橙色小喷气机。变更见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
+**当前版本：v2.2.0（2026-12-18）** —— 「纸飞机工坊 / Paper Flight Deck」新 UI（天空 V3 任务卡 / 画室与机库 V1 甲板）。v2.2.0：**机库跨设备同步**（新增下行拉取：进档案自动合并服务端飞机、下载素材可离线显示；「立即同步」先上传再拉取）＋**画布最大化**（画室顶栏一键收起两侧面板，iPad 上画纸面积约 ×3.8）。变更见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
-**Current version: v2.1.2 (2026-12-17)** — the "Paper Flight Deck" UI (V3 mission card sky; V1 deck studio and hangar), plus freshly generated storybook-style artwork for the three sample planes (Red Dragonfly, Rainbow Rocket, Mint Whale Airship — transparent PNGs, nose-right, swept-back wings; fixes the forward-swept wings on Red Dragonfly). See [docs/CHANGELOG.md](docs/CHANGELOG.md).
+**Current version: v2.2.0 (2026-12-18)** — the "Paper Flight Deck" UI. v2.2.0 adds **cross-device hangar sync** (a pull path that merges server planes into the local library and downloads their sprites/audio for offline use; “Sync now” uploads then pulls) and **canvas maximize** (one tap hides the side panels in the studio — on an iPad-sized screen the paper area grows about ×3.8). See [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 [中文](#中文) · [English](#english)
 

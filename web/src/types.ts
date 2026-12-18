@@ -139,6 +139,8 @@ export interface Plane {
   muted: boolean
   /** 本地同步状态（本地权威；服务端无此字段） */
   syncState: PlaneSyncState
+  /** 仅 `listPlanes({ withAssets: true })` / 详情响应携带（下行同步用；不回写到 IndexedDB） */
+  assets?: PlaneAsset[]
 }
 
 /** 本地记录 = Plane（syncState 已并入 Plane，保留别名以免调用方改名）。 */

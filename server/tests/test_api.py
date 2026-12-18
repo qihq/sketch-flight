@@ -65,7 +65,7 @@ def test_spa_shell_is_served_for_root_and_screen(client):
 def test_version_contract(client):
     response = client.get("/api/version")
     assert response.status_code == 200, response.text
-    assert response.json() == {"version": "2.1.2", "api_version": "1"}
+    assert response.json() == {"version": "2.2.0", "api_version": "1"}
 
 
 def test_openapi_exposes_seventeen_route_operations(client):
@@ -536,3 +536,19 @@ def test_plane_client_id_must_equal_id(client, make_profile):
         json=make_plane_body(profile["id"], client_id=str(uuid.uuid4())),
     )
     assert_error_envelope(response, 400, "INVALID_REQUEST")
+
+
+def test_list_planes_with_assets_flag_for_downsync(client, make_profile, make_plane):
+    """v2.2 下行同步：list?with_assets=true 一次带回 assets；默认仍为空（旧契约）。"""
+    profile = make_profile()
+    plane = make_plane(profile["id"], name="带素材号")
+    assert upload_asset(client, plane["id"], data=png_bytes(b"list-with-assets")).status_code == 201
+
+    plain = client.get(f"/api/planes?profile_id={profile['id']}").json()["items"]
+    assert plain[0]["assets"] == []
+
+    rich = client.get(f"/api/planes?profile_id={profile['id']}&with_assets=true").json()["items"]
+    assets = rich[0]["assets"]
+    assert len(assets) == 1
+    assert assets[0]["kind"] == "sprite"
+    assert assets[0]["url"].startswith("/media/")
